@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: compile the web UI and the server -------------------------------
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY server/package.json server/
@@ -12,7 +12,7 @@ COPY web web
 RUN npm run build
 
 # ---- deps: production dependencies of the server only -----------------------
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY server/package.json server/
@@ -20,7 +20,7 @@ COPY web/package.json web/
 RUN npm ci --omit=dev --no-audit --no-fund -w server
 
 # ---- runtime ---------------------------------------------------------------
-FROM node:22-alpine
+FROM node:25-alpine
 ENV NODE_ENV=production \
     KEYNEST_DATA_DIR=/data
 WORKDIR /app
