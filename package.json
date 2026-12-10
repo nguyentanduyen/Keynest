@@ -1,0 +1,39 @@
+{
+  "name": "keynest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted secret vault + credential-injecting proxy and MCP gateway for AI agents",
+  "license": "MIT",
+  "author": "Nguyễn Tấn Duyên",
+  "homepage": "https://github.com/nguyentanduyen/Keynest#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nguyentanduyen/Keynest.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nguyentanduyen/Keynest/issues"
+  },
+  "keywords": [
+    "secrets",
+    "vault",
+    "mcp",
+    "mcp-gateway",
+    "ai-agents",
+    "credential-proxy",
+    "self-hosted"
+  ],
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "test": "npm test -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

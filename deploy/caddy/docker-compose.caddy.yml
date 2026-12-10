@@ -1,0 +1,40 @@
+# Keynest + Caddy (HTTPS). Run from the repository root:
+#
+#   cp deploy/caddy/.env.example deploy/caddy/.env   # set the host names
+#   docker compose -f docker-compose.yml -f deploy/caddy/docker-compose.caddy.yml --env-file deploy/caddy/.env up -d
+#
+# Keynest publishes no ports of its own; only Caddy (80/443) is exposed.
+
+services:
+  keynest:
+    ports: !reset []
+    environment:
+      KEYNEST_TRUST_PROXY: "true"                              # only Caddy can reach Keynest
+      KEYNEST_PUBLIC_PROXY_URL: "https://${KEYNEST_AGENT_HOST}"
+    networks: [keynest]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [keynest]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      KEYNEST_ADMIN_HOST: ${KEYNEST_ADMIN_HOST}
+      KEYNEST_AGENT_HOST: ${KEYNEST_AGENT_HOST}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [keynest]
+
+networks:
+  keynest: {}
+
+volumes:
+  caddy-data:
+  caddy-config:

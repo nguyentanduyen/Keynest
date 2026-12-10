@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit (runtime)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Install Playwright Chromium
+        run: npm exec -w web -- playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: npm run test:e2e -w web
+        env:
+          E2E_SCREENSHOTS: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            web/test-results
+            web/e2e/screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: keynest:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint node keynest:ci /app/server/dist/index.js gen-key > master.key
+          chmod 644 master.key
+          docker run -d --name kn -p 8443:8443 -v "$PWD/master.key:/run/secrets/keynest_master_key:ro" --read-only --tmpfs /tmp keynest:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8443/api/status && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8443/api/status | grep -q '"sealed":false'
+          docker logs kn 2>&1 | grep -qi "setup token"
+          docker rm -f kn

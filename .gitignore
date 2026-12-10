@@ -1,0 +1,31 @@
+# dependencies & build output
+node_modules/
+server/dist/
+server/public/
+*.tsbuildinfo
+
+# runtime data & secrets — never commit
+data/
+*.db
+*.db-*
+*.sqlite*
+*.key
+*.pem
+*.p12
+.env
+.env.*
+!.env.example
+
+# local tooling
+.codegraph/
+graphify-out/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
+.vitest/
+test-results/
+playwright-report/
+web/e2e/.state.json
+web/e2e/screenshots/

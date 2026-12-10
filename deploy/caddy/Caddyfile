@@ -1,0 +1,27 @@
+# Keynest behind Caddy: automatic HTTPS (Let's Encrypt / ZeroSSL).
+# Set the two host names in .env next to docker-compose.caddy.yml:
+#   KEYNEST_ADMIN_HOST=keynest-admin.example.com
+#   KEYNEST_AGENT_HOST=keynest.example.com
+# For a LAN-only install without public DNS use `tls internal` (Caddy's own CA)
+# and trust Caddy's root certificate on the admin machines.
+
+{
+	# Uncomment for LAN installs (self-signed via Caddy's internal CA):
+	# local_certs
+}
+
+# Admin UI — keep it reachable from trusted networks only.
+{$KEYNEST_ADMIN_HOST} {
+	@outside not remote_ip private_ranges
+	respond @outside "Forbidden" 403
+
+	encode zstd gzip
+	reverse_proxy keynest:8443
+}
+
+# Agent gateway (HTTP proxy + MCP). Streaming responses must not be buffered.
+{$KEYNEST_AGENT_HOST} {
+	reverse_proxy keynest:9443 {
+		flush_interval -1
+	}
+}

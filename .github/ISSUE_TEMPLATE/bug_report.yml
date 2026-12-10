@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problems must not be reported here.** Use Security → Report a vulnerability instead.
+        Remove real tokens, secrets and internal host names from everything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create an HTTP connection with the GitLab template
+        2. Issue a token scoped to it
+        3. curl …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Keynest version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: How Keynest runs
+      options:
+        - Docker on Linux
+        - Docker Desktop on macOS
+        - Docker Desktop on Windows
+        - Native Node.js
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent or client
+      description: For example Claude Code 2.x, Codex CLI, curl, git 2.47.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or activity log entries
+      render: text

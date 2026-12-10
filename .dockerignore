@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+server/public
+data
+*.key
+.git
+.codegraph
+graphify-out
