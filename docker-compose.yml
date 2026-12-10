@@ -1,0 +1,47 @@
+# Keynest — default deployment (auto-unseal with a master key file).
+#
+#   1. docker compose build
+#   2. docker compose run --rm --no-deps --entrypoint "" keynest \
+#        node /app/server/dist/index.js gen-key > master.key
+#      chmod 600 master.key && sudo chown 1000:1000 master.key   # readable by the container user only
+#   3. docker compose up -d && docker compose logs keynest     # copy the one-time setup token
+#   4. Open http://localhost:8443 and finish the setup wizard.
+#
+# Back up BOTH the volume and master.key (separately). Without the key the data cannot be decrypted.
+# For passphrase (manual unseal) mode, remove the `secrets:` entries below: an admin then
+# unseals Keynest from the web UI after every restart.
+
+services:
+  keynest:
+    build: .
+    image: keynest:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8443:8443"   # admin UI — keep it on localhost/VPN; use a reverse proxy to expose it
+      - "127.0.0.1:9443:9443"   # agent gateway (HTTP proxy + MCP) — localhost only. For agents on other
+                                # machines, use a reverse proxy, or "9443:9443" (Docker Desktop hides the
+                                # client IP, so token IP allowlists then see only the bridge gateway).
+    environment:
+      KEYNEST_PUBLIC_PROXY_URL: "http://localhost:9443"   # URL agents use; shown in the UI snippets
+      # KEYNEST_TLS_CERT_FILE: /run/secrets/tls_cert
+      # KEYNEST_TLS_KEY_FILE: /run/secrets/tls_key
+      # KEYNEST_TRUST_PROXY: "true"                        # only behind a reverse proxy you control
+    volumes:
+      - keynest-data:/data
+    secrets:
+      - keynest_master_key
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 200
+
+secrets:
+  keynest_master_key:
+    file: ./master.key
+
+volumes:
+  keynest-data:

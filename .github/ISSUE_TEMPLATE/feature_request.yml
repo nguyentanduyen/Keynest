@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an improvement, a new service template or an agent integration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How you would like Keynest to handle it.
+  - type: textarea
+    id: security
+    attributes:
+      label: Security impact
+      description: Could this let an agent reach more than it is allowed to, or expose a secret? How would it be limited?
