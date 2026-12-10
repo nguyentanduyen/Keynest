@@ -46,7 +46,7 @@ jobs:
       # Artifact attestations need a public repository (or GitHub Enterprise Cloud).
       # The image still carries the buildx SBOM and provenance attached above.
       - if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/keynest
           subject-digest: ${{ steps.build.outputs.digest }}
