@@ -430,7 +430,7 @@ describe('blocking requests from the activity log', () => {
     for (const p of ['/repos/blockme', '/repos/blockme/', '/repos/%62lockme', '/repos/blockme?x=1']) {
       const res = await call(`/p/demo/http/echo${p}`);
       expect(res.status, p).toBe(403);
-      expect((await res.json()).code).toBe('policy_denied');
+      expect(await res.json()).toMatchObject({ code: 'policy_denied' });
     }
     expect((await call('/p/demo/http/echo/repos/other')).status).toBe(200);
     const viaTool = await client.callTool({ name: 'keynest__http_request', arguments: { api: 'echo', method: 'GET', path: '/repos/blockme' } });
