@@ -159,7 +159,7 @@ export class OAuthGrantService {
       if (auth.authorizationUrl && auth.tokenUrl) {
         endpoints = { authorizationEndpoint: auth.authorizationUrl, tokenEndpoint: auth.tokenUrl, registrationEndpoint: null, issuer: null, issParameterSupported: false };
       } else {
-        const d = await discover(conn.url, fetcher, settings.allowPrivateNetwork);
+        const d = await discover(conn.url, fetcher, settings.allowInsecureHttp);
         endpoints = d.metadata;
         discovered = { resource: d.resource, scope: d.scope };
       }

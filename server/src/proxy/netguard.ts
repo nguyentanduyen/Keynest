@@ -108,6 +108,34 @@ function guardedLookup(allowPrivate: boolean): LookupFunction {
   }) as LookupFunction;
 }
 
+const LOOPBACK = new BlockList();
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
+LOOPBACK.addAddress('::1', 'ipv6');
+
+/**
+ * Whether a URL points at this machine (localhost, 127.0.0.0/8, ::1). Plain HTTP to
+ * those never leaves the host, so nothing on the network can read it.
+ */
+export function isLoopbackUrl(url: URL): boolean {
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  const address = embeddedV4(host) ?? host;
+  const family = isIP(address);
+  if (family === 0) return false;
+  return LOOPBACK.check(address, family === 4 ? 'ipv4' : 'ipv6');
+}
+
+/** Whether a request to this URL would travel the network unencrypted. */
+export function isUnencryptedUrl(value: string | URL): boolean {
+  let url: URL;
+  try {
+    url = typeof value === 'string' ? new URL(value) : value;
+  } catch {
+    return false;
+  }
+  return url.protocol === 'http:' && !isLoopbackUrl(url);
+}
+
 /** Checks hosts that are IP literals: Node skips `lookup` for those. */
 export function assertUrlAllowed(url: URL, allowPrivate: boolean): void {
   const host = url.hostname.replace(/^\[|\]$/g, '');

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
 import { useApp, useLoad } from '../../lib/app';
 import { gitUrl, httpUrl, mcpUrl } from '../../lib/snippets';
+import { unencryptedOrigins } from '../../lib/transport';
 import { HTTP_METHODS } from '../../lib/types';
 import type { AgentToken, Connection, Project, Secret, Stats, ToolInfo } from '../../lib/types';
 import { ConnectionDialog, toConnectionInput } from './ConnectionDialog';
@@ -289,6 +290,13 @@ function ConnectionInspector({
   };
 
   const settings = conn.config.settings;
+  const auth = conn.config.auth;
+  const insecure = unencryptedOrigins([
+    conn.url,
+    auth.type === 'oauth2_client_credentials' || auth.type === 'oauth2_authorization_code' ? auth.tokenUrl : null,
+    auth.type === 'oauth2_authorization_code' ? auth.authorizationUrl : null,
+    conn.kind === 'http' && conn.config.git?.enabled ? conn.config.git.url : null,
+  ]);
   return (
     <Inspector icon={<Cable />} title={conn.slug} tag={`${conn.kind === 'http' ? 'HTTP API' : 'MCP server'} · ${conn.name}`} onClose={onClose}>
       {conn.description && (
@@ -326,6 +334,7 @@ function ConnectionInspector({
             [t('conn.upstream'), <span className="mono">{conn.url}</span>],
             [t('conn.auth'), <span className="mono">{authLabel}</span>],
             ...(conn.kind === 'mcp' ? ([[t('conn.transport'), <span className="mono">{conn.config.transport}</span>]] as Array<[string, React.ReactNode]>) : []),
+            [t('conn.encryption'), insecure.length ? <State kind="warn">{`${t('conn.unencrypted')} · ${insecure.join(', ')}`}</State> : <State kind="ok">{t('conn.encrypted')}</State>],
             [t('conn.privateNetwork'), settings.allowPrivateNetwork ? <State kind="warn">{t('conn.allowed')}</State> : <State kind="ok">{t('conn.blocked')}</State>],
             [t('conn.timeout'), <span className="mono">{settings.timeoutMs / 1000}s</span>],
           ]}

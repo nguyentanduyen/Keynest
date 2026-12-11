@@ -228,6 +228,49 @@ describe('admin setup and configuration', () => {
     expect(JSON.stringify(tokens.json)).not.toContain(agentToken);
   });
 
+  it('refuses a credential over unencrypted HTTP to another host unless allowed', async () => {
+    const body = (slug: string, url: string, extra: Record<string, unknown> = {}, auth: Record<string, unknown> = { type: 'bearer', secret: 'API_KEY' }) => ({
+      kind: 'http',
+      name: slug,
+      slug,
+      url,
+      config: { auth, policy: { rules: [] }, settings: { allowPrivateNetwork: true, ...extra } },
+    });
+    const refused = await adminCall('POST', `/api/projects/${projectId}/connections`, body('plain', 'http://jira.example.lan'));
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toContain('unencrypted HTTP');
+
+    // The git URL and the OAuth token URL are checked as well.
+    const gitPlain = await adminCall('POST', `/api/projects/${projectId}/connections`, {
+      ...body('gitplain', 'https://gitlab.example.lan/api/v4'),
+      config: { ...body('x', 'https://x').config, git: { enabled: true, url: 'http://gitlab.example.lan' } },
+    });
+    expect(gitPlain.status).toBe(400);
+    const tokenPlain = await adminCall(
+      'POST',
+      `/api/projects/${projectId}/connections`,
+      body('ccplain', 'https://api.example.lan', {}, { type: 'oauth2_client_credentials', tokenUrl: 'http://auth.example.lan/token', clientId: 'id', clientSecret: '{{secret.API_KEY}}' }),
+    );
+    expect(tokenPlain.status).toBe(400);
+
+    // Opting in, no credential at all, and this machine are all accepted.
+    const optedIn = await adminCall('POST', `/api/projects/${projectId}/connections`, body('plainok', 'http://jira.example.lan', { allowInsecureHttp: true }));
+    expect(optedIn.status).toBe(200);
+    expect(optedIn.json.connection.config.settings.allowInsecureHttp).toBe(true);
+    const noAuth = await adminCall('POST', `/api/projects/${projectId}/connections`, body('plainnone', 'http://jira.example.lan', {}, { type: 'none' }));
+    expect(noAuth.status).toBe(200);
+    const local = await adminCall('POST', `/api/projects/${projectId}/connections`, body('plainlocal', 'http://localhost:8080'));
+    expect(local.status).toBe(200);
+
+    // Editing keeps the rule: switching the opt-in off again is refused.
+    const off = await adminCall('PUT', `/api/projects/${projectId}/connections/${optedIn.json.connection.id}`, body('plainok', 'http://jira.example.lan'));
+    expect(off.status).toBe(400);
+
+    for (const c of [optedIn, noAuth, local]) {
+      expect((await adminCall('DELETE', `/api/projects/${projectId}/connections/${c.json.connection.id}`)).status).toBe(200);
+    }
+  });
+
   it('refuses to delete a secret still used by a connection', async () => {
     const list = await adminCall('GET', `/api/projects/${projectId}/secrets`);
     const apiKey = list.json.secrets.find((s: { name: string }) => s.name === 'API_KEY');

@@ -195,4 +195,21 @@ export const MIGRATIONS: string[] = [
     UNIQUE (project_id, kind, connection, method, target)
   );
   `,
+  // 8: plain http:// with a credential now needs settings.allowInsecureHttp. Connections that
+  // already use it get the flag, so they keep working and can still be edited as they are.
+  // (Loopback URLs need no flag; setting it on them as well changes nothing.)
+  `
+  UPDATE connections
+  SET config = CASE
+    WHEN json_type(config, '$.settings') = 'object' THEN json_set(config, '$.settings.allowInsecureHttp', json('true'))
+    ELSE json_set(config, '$.settings', json('{"allowInsecureHttp":true}'))
+  END
+  WHERE coalesce(json_extract(config, '$.auth.type'), 'none') <> 'none'
+    AND (
+      lower(url) LIKE 'http://%'
+      OR lower(coalesce(json_extract(config, '$.auth.tokenUrl'), '')) LIKE 'http://%'
+      OR lower(coalesce(json_extract(config, '$.auth.authorizationUrl'), '')) LIKE 'http://%'
+      OR lower(coalesce(json_extract(config, '$.git.url'), '')) LIKE 'http://%'
+    );
+  `,
 ];

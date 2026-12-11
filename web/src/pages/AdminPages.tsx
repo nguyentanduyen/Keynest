@@ -10,6 +10,7 @@ import type { ThemePref } from '../lib/theme';
 import { ROLES, type Role, type User } from '../lib/types';
 import { useAccess } from '../lib/access';
 import { diverged, first, rules, useValidation } from '../lib/validate';
+import { isUnencryptedUrl } from '../lib/transport';
 
 // ------------------------------------------------------------------ users
 
@@ -517,6 +518,7 @@ export function SettingsPage({ theme, setTheme }: { theme: ThemePref; setTheme: 
               </Field>
               <Field label={t('settings.agentGateway')} help={t('settings.agentGatewayHelp')}>
                 <span className="mono">{proxyBase}</span>
+                {isUnencryptedUrl(proxyBase) && <div className="callout warn" style={{ marginTop: 6 }}>{t('settings.agentGatewayInsecure')}</div>}
               </Field>
               {isOwner && status?.unsealMode === 'passphrase' && (
                 <div className="row" style={{ justifyContent: 'flex-end' }}>

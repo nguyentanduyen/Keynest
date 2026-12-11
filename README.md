@@ -446,6 +446,8 @@ The **Add connection** dialog has templates for both cloud and self-hosted serve
 Notes:
 
 - **Self-hosted servers on a private network:** tick "Allow private / internal addresses" on the connection (also while detecting), or the SSRF rules block it. If the server uses an internal CA, make Keynest trust it (for example `NODE_EXTRA_CA_CERTS`).
+- **Servers on plain `http://`:** a connection with a credential is refused if its URL, git URL or OAuth token URL uses `http://` to another host, since the credential and the data would cross the network unencrypted. Prefer `https://`; on a network you trust, tick "Allow unencrypted HTTP" under *Network and limits*. Addresses on the Keynest machine itself (`localhost`, `127.0.0.1`, `::1`) need no opt-in. Connections that already used `http://` before this rule got the option set when upgrading, so they keep working.
+- **Secrets in headers rather than the query string:** URLs, query string included, often end up in the access logs of the service and of proxies on the way, even over HTTPS.
 - **Paths are relative to the connection URL:** `/p/<project>/http/gitlab/projects/42/issues` maps to `GET /api/v4/projects/42/issues`. GitLab GraphQL (`/api/graphql`) is outside that URL and cannot be called.
 - **GitLab: use numeric IDs** for projects and groups. `group%2Fproject` is rejected because Keynest refuses encoded `/` in paths.
 - **Pre-blocked by the templates:** creating tokens (PAT, impersonation, project/group/deploy tokens), SSH/GPG/deploy keys, runner and trigger tokens, CI/CD variables, OAuth applications, service accounts, adding members or sharing, creating users, changing email, webhooks, integrations and push mirrors. GitHub Enterprise Server also blocks the site admin API (`/admin/**`).

@@ -5,6 +5,7 @@ import { Button, Dialog, Field, Segmented } from '../../components/ui';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
 import { first, rules, useValidation, type Check } from '../../lib/validate';
+import { isUnencryptedUrl, unencryptedOrigins } from '../../lib/transport';
 import { HTTP_METHODS, SECRET_TYPES, type AuthConfig, type Connection, type DetectResult, type HttpMethod, type HttpRule, type Project, type Secret, type SecretType, type Template } from '../../lib/types';
 
 // ------------------------------------------------------------------ model
@@ -50,6 +51,7 @@ interface Form {
   allowAllTools: boolean;
   tools: string[];
   allowPrivateNetwork: boolean;
+  allowInsecureHttp: boolean;
   timeoutSec: number;
   maxResponseMb: number;
   testPath: string;
@@ -227,6 +229,7 @@ function blankForm(kind: 'http' | 'mcp'): Form {
     allowAllTools: false,
     tools: [],
     allowPrivateNetwork: false,
+    allowInsecureHttp: false,
     timeoutSec: 30,
     maxResponseMb: 20,
     testPath: '',
@@ -295,6 +298,7 @@ function formFromConnection(conn: Connection, existing: Set<string>, types: Map<
     description: conn.description,
     enabled: conn.enabled,
     allowPrivateNetwork: conn.config.settings.allowPrivateNetwork,
+    allowInsecureHttp: conn.config.settings.allowInsecureHttp ?? false,
     timeoutSec: Math.round(conn.config.settings.timeoutMs / 1000),
     maxResponseMb: Math.round(conn.config.settings.maxResponseBytes / 1048576),
     testPath: conn.config.settings.testPath ?? '',
@@ -625,10 +629,15 @@ export function ConnectionDialog({
   const auth = form.authType;
   const codeFlow = auth === 'oauth2_authorization_code';
   const gitOn = form.kind === 'http' && form.gitEnabled;
+  // A credential over plain http:// to another host needs an explicit opt-in (the server agrees).
+  const tokenUrlUsed = auth === 'oauth2_client_credentials' || (codeFlow && form.oauthManual);
+  const insecureOrigins = unencryptedOrigins([form.url, tokenUrlUsed ? form.oauthTokenUrl : null, codeFlow && form.oauthManual ? form.oauthAuthUrl : null, gitOn ? form.gitUrl : null]);
+  const needsTls = auth !== 'none' && !form.allowInsecureHttp;
+  const tls = (value: string): Check => (needsTls && isUnencryptedUrl(value) ? { key: 'conn.insecureUrl' } : null);
   const checks = {
     name: first(rules.required(form.name), rules.maxLength(form.name, 100)),
     slug: rules.connectionSlug(form.slug),
-    url: rules.httpUrl(form.url),
+    url: first(rules.httpUrl(form.url), tls(form.url)),
     description: rules.maxLength(form.description, 1000),
     bearer: auth === 'bearer' ? refCheck(form.bearer) : null,
     basicUser: auth === 'basic' ? refCheck(form.basicUser) : null,
@@ -636,8 +645,8 @@ export function ConnectionDialog({
     headers: auth === 'custom' ? first(...form.headers.map((h) => first(rules.headerName(h.name), rules.template(h.value)))) : null,
     query: auth === 'custom' ? first(...form.query.map((q) => first(rules.required(q.name), rules.template(q.value)))) : null,
     customNew: auth === 'custom' ? first(...customMissing.map((n): Check => (customNew[n] ? null : { key: 'conn.secretMissingValue', vars: { name: n } }))) : null,
-    tokenUrl: auth === 'oauth2_client_credentials' || (codeFlow && form.oauthManual) ? rules.httpUrl(form.oauthTokenUrl) : null,
-    authUrl: codeFlow && form.oauthManual ? rules.httpUrl(form.oauthAuthUrl) : null,
+    tokenUrl: tokenUrlUsed ? first(rules.httpUrl(form.oauthTokenUrl), tls(form.oauthTokenUrl)) : null,
+    authUrl: codeFlow && form.oauthManual ? first(rules.httpUrl(form.oauthAuthUrl), tls(form.oauthAuthUrl)) : null,
     clientId: auth === 'oauth2_client_credentials' || (codeFlow && form.oauthOwnClient) ? refCheck(form.oauthClientId) : null,
     clientSecret: auth === 'oauth2_client_credentials' || (codeFlow && form.oauthOwnClient && !form.oauthPublicClient) ? refCheck(form.oauthClientSecret) : null,
     resource: codeFlow && form.oauthResource.trim() ? rules.httpUrl(form.oauthResource.trim()) : null,
@@ -645,7 +654,7 @@ export function ConnectionDialog({
     testPath: form.kind === 'http' && form.testPath.trim() && !/^\/[^\s#\\]*$/.test(form.testPath.trim()) ? { key: 'conn.testPathInvalid' } : null,
     forwardHeaders: form.kind === 'http' && parseHeaderNames(form.forwardHeadersText).invalid ? { key: 'conn.forwardHeadersInvalid' } : null,
     gitRepos: gitOn && parseRepoPatterns(form.gitReposText).invalid ? { key: 'conn.gitReposInvalid' } : null,
-    gitUrl: gitOn && form.gitUrl.trim() ? rules.httpUrl(form.gitUrl.trim()) : null,
+    gitUrl: gitOn && form.gitUrl.trim() ? first(rules.httpUrl(form.gitUrl.trim()), tls(form.gitUrl.trim())) : null,
     gitUsername: gitOn && !/^[^:\s]{1,100}$/.test(form.gitUsername) ? { key: 'conn.gitUsernameInvalid' } : null,
     timeout: rules.intRange(form.timeoutSec, 1, 300),
     maxResponse: rules.intRange(form.maxResponseMb, 1, 100),
@@ -699,6 +708,7 @@ export function ConnectionDialog({
       }
       const settings = {
         allowPrivateNetwork: form.allowPrivateNetwork,
+        allowInsecureHttp: form.allowInsecureHttp,
         timeoutMs: form.timeoutSec * 1000,
         maxResponseBytes: form.maxResponseMb * 1048576,
         ...(form.kind === 'http' && form.testPath.trim() ? { testPath: form.testPath.trim() } : {}),
@@ -733,11 +743,16 @@ export function ConnectionDialog({
         ? t('conn.allowAllTools')
         : t('conn.toolsSelected', { n: form.tools.length });
   const gitSummary = !form.gitEnabled ? t('conn.gitSummaryOff') : form.gitPush ? t('conn.gitSummaryPush') : t('conn.gitSummaryRead');
-  const networkSummary = `${form.allowPrivateNetwork ? t('conn.netSummaryPrivate') : t('conn.netSummaryPublic')} · ${form.timeoutSec} ${t('common.seconds')} · ${form.maxResponseMb} MB`;
+  const networkSummary = `${form.allowPrivateNetwork ? t('conn.netSummaryPrivate') : t('conn.netSummaryPublic')}${form.allowInsecureHttp ? ` · ${t('conn.netSummaryInsecure')}` : ''} · ${form.timeoutSec} ${t('common.seconds')} · ${form.maxResponseMb} MB`;
   const authMoreSummary =
     [form.oauthScope.trim() && `scope: ${form.oauthScope.trim()}`, form.authType === 'oauth2_client_credentials' && form.oauthAudience.trim() && `audience: ${form.oauthAudience.trim()}`, form.authType === 'oauth2_authorization_code' && form.oauthResource.trim() && `resource: ${form.oauthResource.trim()}`]
       .filter(Boolean)
       .join(' · ') || t('conn.defaultsSummary');
+  const insecureCheckbox = (
+    <label className="check">
+      <input type="checkbox" checked={form.allowInsecureHttp} onChange={(e) => set('allowInsecureHttp', e.target.checked)} /> {t('conn.allowInsecureHttp')}
+    </label>
+  );
   const fold = (part: Part, title: string, summary: string, body: ReactNode, sub = false) => (
     <Fold title={title} summary={summary} open={openParts.has(part)} onToggle={() => togglePart(part)} problem={partShowsError(part)} sub={sub}>
       {body}
@@ -822,6 +837,12 @@ export function ConnectionDialog({
             {detectNotice.text}
           </div>
         )}
+        {insecureOrigins.length > 0 && (
+          <div className={`callout ${auth !== 'none' && !form.allowInsecureHttp ? 'bad' : 'warn'}`} role="status" style={{ marginTop: 6 }}>
+            <div>{t(auth === 'none' ? 'conn.insecureNoAuth' : 'conn.insecureWarn', { origins: insecureOrigins.join(', ') })}</div>
+            {auth !== 'none' && insecureCheckbox}
+          </div>
+        )}
       </Field>
       {form.kind === 'mcp' && (
         <Field label={t('conn.transport')} htmlFor="c-transport">
@@ -858,7 +879,7 @@ export function ConnectionDialog({
           <Field label={t('auth.headers')} help={t('auth.templateHelp')} error={val.error('headers')}>
             <TemplateRows onBlur={() => val.touch('headers')} rows={form.headers} onChange={(rows) => set('headers', rows)} secrets={allSecrets} namePlaceholder="Authorization" />
           </Field>
-          <Field label={t('auth.queryParams')} error={val.error('query')}>
+          <Field label={t('auth.queryParams')} help={t('auth.queryParamsHelp')} error={val.error('query')}>
             <TemplateRows onBlur={() => val.touch('query')} rows={form.query} onChange={(rows) => set('query', rows)} secrets={allSecrets} namePlaceholder="api_key" />
           </Field>
           {customMissing.map((name) => (
@@ -1018,6 +1039,9 @@ export function ConnectionDialog({
         <label className="check">
           <input type="checkbox" checked={form.allowPrivateNetwork} onChange={(e) => set('allowPrivateNetwork', e.target.checked)} /> {t('conn.allowPrivate')}
         </label>
+      </Field>
+      <Field label={t('conn.insecureHttp')} help={t('conn.insecureHttpHelp')}>
+        {insecureCheckbox}
       </Field>
       <Field label={t('conn.timeout')} htmlFor="c-timeout" error={val.error('timeout') ?? val.error('maxResponse')}>
         <div className="row">

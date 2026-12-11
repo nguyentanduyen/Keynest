@@ -1,15 +1,22 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { decrypt, encrypt } from '../src/crypto/aead.js';
 import { parseMasterKey } from '../src/crypto/keyring.js';
 import { hashPassword, verifyPassword } from '../src/crypto/password.js';
 import { base32Encode, totpAt, verifyTotp } from '../src/crypto/totp.js';
 import { renderTemplate } from '../src/proxy/auth.js';
-import { isAddressBlocked } from '../src/proxy/netguard.js';
+import { isAddressBlocked, isLoopbackUrl, isUnencryptedUrl } from '../src/proxy/netguard.js';
+import { assertEndpoint } from '../src/proxy/oauthFlow.js';
+import { MIGRATIONS } from '../src/db/migrations.js';
+import { Store } from '../src/db/store.js';
 import { compilePathPattern, isHttpAllowed, sanitizeAgentPath } from '../src/proxy/policy.js';
 import { headerForwarder } from '../src/proxy/headers.js';
 import { REDACTED, Redactor } from '../src/proxy/redact.js';
 import { buildAllowList, ipAllowed } from '../src/services/agentTokens.js';
-import { connectionInputSchema } from '../src/services/connections.js';
+import { connectionInputSchema, unencryptedUrls } from '../src/services/connections.js';
 import { TEMPLATES } from '../src/templates.js';
 
 describe('aead', () => {
@@ -429,5 +436,70 @@ describe('audit sink', () => {
     expect(() => broken.record({ actorType: 'system', action: 'a.three', outcome: 'success' })).not.toThrow();
     expect((await broken.verify()).ok).toBe(true);
     store.close();
+  });
+});
+
+describe('unencrypted transport', () => {
+  it('treats only http:// to another host as unencrypted', () => {
+    for (const url of ['http://localhost:9443', 'http://api.localhost', 'http://127.0.0.1', 'http://127.5.6.7:80', 'http://[::1]:8080', 'http://[::ffff:127.0.0.1]/']) {
+      expect(isLoopbackUrl(new URL(url))).toBe(true);
+      expect(isUnencryptedUrl(url)).toBe(false);
+    }
+    for (const url of ['http://jira.example.com', 'http://10.0.0.5', 'http://192.168.1.2:8080', 'http://[fd00::1]/', 'http://localhost.example.com']) {
+      expect(isUnencryptedUrl(url)).toBe(true);
+    }
+    expect(isUnencryptedUrl('https://jira.example.com')).toBe(false);
+    expect(isUnencryptedUrl('not a url')).toBe(false);
+  });
+
+  it('accepts discovered http endpoints only on loopback or with the opt-in', () => {
+    expect(() => assertEndpoint('http://10.0.0.5/token', 'token endpoint', false)).toThrow('HTTPS');
+    expect(assertEndpoint('http://127.0.0.1:4000/token', 'token endpoint', false)).toBe('http://127.0.0.1:4000/token');
+    expect(assertEndpoint('http://10.0.0.5/token', 'token endpoint', true)).toBe('http://10.0.0.5/token');
+  });
+
+  it('lists every URL a connection sends its credential to over plain HTTP', () => {
+    const settings = { allowPrivateNetwork: true, allowInsecureHttp: false, timeoutMs: 1000, maxResponseBytes: 1024 };
+    const policy = { rules: [] };
+    expect(
+      unencryptedUrls({
+        url: 'https://gitlab.example.com/api/v4',
+        config: { auth: { type: 'bearer', secret: 'T' }, policy, settings, git: { enabled: true, push: false, url: 'http://gitlab.example.com', repos: ['**'], username: 'oauth2' } },
+      }),
+    ).toEqual(['http://gitlab.example.com']);
+    // A git URL that is not used does not count.
+    expect(
+      unencryptedUrls({
+        url: 'https://gitlab.example.com/api/v4',
+        config: { auth: { type: 'bearer', secret: 'T' }, policy, settings, git: { enabled: false, push: false, url: 'http://gitlab.example.com', repos: ['**'], username: 'oauth2' } },
+      }),
+    ).toEqual([]);
+  });
+
+  it('migration 8 keeps connections that already use plain HTTP working', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keynest-mig-'));
+    const file = path.join(dir, 'k.db');
+    const old = new DatabaseSync(file);
+    for (const sql of MIGRATIONS.slice(0, 7)) old.exec(sql);
+    old.exec('PRAGMA user_version = 7');
+    old.prepare("INSERT INTO projects (id, slug, name, dek_wrapped, created_at, updated_at) VALUES ('p', 'p', 'P', x'00', 0, 0)").run();
+    const insert = old.prepare("INSERT INTO connections (id, project_id, slug, name, kind, url, config, created_at, updated_at) VALUES (?, 'p', ?, ?, 'http', ?, ?, 0, 0)");
+    const cfg = (auth: unknown, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ auth, policy: { rules: [] }, settings: { allowPrivateNetwork: true, timeoutMs: 30000, maxResponseBytes: 1024 }, ...extra });
+    insert.run('a', 'a', 'a', 'http://jira.lan', cfg({ type: 'bearer', secret: 'T' }));
+    insert.run('b', 'b', 'b', 'https://jira.lan', cfg({ type: 'bearer', secret: 'T' }));
+    insert.run('c', 'c', 'c', 'http://jira.lan', cfg({ type: 'none' }));
+    insert.run('d', 'd', 'd', 'https://gl.lan/api/v4', cfg({ type: 'bearer', secret: 'T' }, { git: { enabled: true, url: 'HTTP://gl.lan' } }));
+    insert.run('e', 'e', 'e', 'https://api.lan', cfg({ type: 'oauth2_client_credentials', tokenUrl: 'http://auth.lan/t', clientId: 'i', clientSecret: 's' }));
+    insert.run('f', 'f', 'f', 'http://jira.lan', JSON.stringify({ auth: { type: 'bearer', secret: 'T' }, policy: { rules: [] } }));
+    old.close();
+
+    const store = new Store(file);
+    const flags = Object.fromEntries(
+      store.all<{ id: string; config: string }>('SELECT id, config FROM connections ORDER BY id').map((r) => [r.id, (JSON.parse(r.config) as { settings?: { allowInsecureHttp?: boolean } }).settings?.allowInsecureHttp ?? false]),
+    );
+    expect(flags).toEqual({ a: true, b: false, c: false, d: true, e: true, f: true });
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

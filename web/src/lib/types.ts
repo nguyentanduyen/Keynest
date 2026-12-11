@@ -99,6 +99,8 @@ export interface OAuthStatus {
 
 export interface ConnectionSettings {
   allowPrivateNetwork: boolean;
+  /** Plain http:// to a host other than this machine is accepted (credentials travel unencrypted). */
+  allowInsecureHttp?: boolean;
   timeoutMs: number;
   maxResponseBytes: number;
   /** Read-only GET used by "Test" and right after saving. */

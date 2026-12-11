@@ -449,6 +449,8 @@ Hộp thoại **Thêm kết nối** có sẵn mẫu cho cả bản cloud lẫn b
 Lưu ý:
 
 - **Máy chủ tự host trong mạng nội bộ:** đánh dấu "Cho phép địa chỉ nội bộ / riêng" cho kết nối (cả lúc nhận diện), nếu không Keynest chặn theo quy tắc SSRF. Máy chủ dùng CA nội bộ thì Keynest phải tin CA đó (ví dụ `NODE_EXTRA_CA_CERTS`).
+- **Máy chủ dùng `http://`:** kết nối có credential sẽ bị từ chối nếu URL, URL git hoặc URL lấy token OAuth dùng `http://` tới máy khác, vì credential và dữ liệu sẽ đi qua mạng không mã hóa. Nên dùng `https://`; trong mạng tin cậy, đánh dấu "Cho phép HTTP không mã hóa" ở mục *Mạng và giới hạn*. Địa chỉ trên chính máy chạy Keynest (`localhost`, `127.0.0.1`, `::1`) không cần bật. Kết nối đã dùng `http://` từ trước được tự bật tùy chọn này khi nâng cấp, nên vẫn chạy như cũ.
+- **Đặt secret trong header thay vì query string:** URL, kể cả query string, thường bị ghi vào access log của dịch vụ và các proxy trên đường đi, kể cả khi dùng HTTPS.
 - **Đường dẫn tính từ URL kết nối:** `/p/<dự án>/http/gitlab/projects/42/issues` tương ứng `GET /api/v4/projects/42/issues`. GitLab GraphQL (`/api/graphql`) nằm ngoài URL này nên không gọi được.
 - **GitLab: dùng ID số** cho project và group. Dạng `group%2Fproject` bị từ chối vì Keynest chặn `/` đã mã hóa trong đường dẫn.
 - **Quy tắc chặn sẵn trong mẫu:** tạo token (PAT, impersonation, project/group/deploy token), SSH/GPG/deploy key, runner và trigger token, CI/CD variables, OAuth application, service account, thêm thành viên/chia sẻ, tạo user, đổi email, webhook, integration và push mirror. GitHub Enterprise Server chặn thêm site admin API (`/admin/**`).

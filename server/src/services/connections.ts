@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { newId } from '../crypto/random.js';
 import type { Store } from '../db/store.js';
 import { isNeverForwarded } from '../proxy/headers.js';
+import { isUnencryptedUrl } from '../proxy/netguard.js';
 import { badRequest, conflict, notFound } from '../util/errors.js';
 import { SLUG_RE, type Vault } from './vault.js';
 
@@ -102,6 +103,11 @@ export type AuthConfig = z.infer<typeof authSchema>;
 const settingsSchema = z
   .object({
     allowPrivateNetwork: z.boolean().default(false),
+    /**
+     * Allow plain http:// to hosts other than this machine. Credentials and data then cross
+     * the network unencrypted, so a connection with a credential needs this set to use one.
+     */
+    allowInsecureHttp: z.boolean().default(false),
     timeoutMs: z.number().int().min(1000).max(300_000).default(30_000),
     maxResponseBytes: z
       .number()
@@ -127,7 +133,7 @@ const settingsSchema = z
       .max(50)
       .optional(),
   })
-  .default({ allowPrivateNetwork: false, timeoutMs: 30_000, maxResponseBytes: 20 * 1024 * 1024 });
+  .default({ allowPrivateNetwork: false, allowInsecureHttp: false, timeoutMs: 30_000, maxResponseBytes: 20 * 1024 * 1024 });
 export type ConnectionSettings = z.infer<typeof settingsSchema>;
 
 export const httpRuleSchema = z.object({
@@ -384,11 +390,40 @@ export class ConnectionService {
   }
 }
 
+/**
+ * The URLs of a connection that Keynest sends requests (and credentials) to and that would
+ * cross the network unencrypted: http:// to a host other than this machine.
+ */
+export function unencryptedUrls(conn: { url: string; config: HttpConnectionConfig | McpConnectionConfig }): string[] {
+  const auth = conn.config.auth;
+  const candidates: Array<string | undefined> = [conn.url];
+  if (auth.type === 'oauth2_client_credentials') candidates.push(auth.tokenUrl);
+  if (auth.type === 'oauth2_authorization_code') candidates.push(auth.authorizationUrl, auth.tokenUrl);
+  if ('git' in conn.config && conn.config.git?.enabled) candidates.push(conn.config.git.url);
+  return candidates.filter((u): u is string => !!u && isUnencryptedUrl(u));
+}
+
+/**
+ * Checked when a connection is created or changed, never when one is read: connections
+ * saved before this rule keep working (migration 8 set the flag on the ones it concerns).
+ */
+function assertTransportAllowed(input: ConnectionInput): void {
+  if (input.config.auth.type === 'none' || input.config.settings.allowInsecureHttp) return;
+  const insecure = unencryptedUrls(input);
+  if (!insecure.length) return;
+  throw badRequest(
+    `${insecure.map((u) => new URL(u).origin).join(', ')} uses unencrypted HTTP, so the credential and data would cross the network in clear text. ` +
+      'Use https://, or allow unencrypted HTTP in the connection settings if this network is trusted.',
+    { formErrors: [], fieldErrors: { url: ['Use https:// or allow unencrypted HTTP'] } },
+  );
+}
+
 function parseInput(raw: unknown): ConnectionInput {
   const result = connectionInputSchema.safeParse(raw);
   if (!result.success) {
     throw badRequest('Invalid connection configuration', z.flattenError(result.error));
   }
+  assertTransportAllowed(result.data);
   return result.data;
 }
 

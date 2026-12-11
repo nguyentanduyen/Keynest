@@ -9,6 +9,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { isLoopbackUrl } from './netguard.js';
 
 const MAX_JSON_BYTES = 256 * 1024;
 
@@ -69,7 +70,9 @@ export function pkcePair(): { verifier: string; challenge: string } {
 
 /**
  * Endpoints discovered from a server the admin pointed at are only trusted if they
- * use HTTPS, unless the connection explicitly allows private networks (LAN, tests).
+ * use HTTPS. Plain HTTP is accepted on this machine (loopback) and, elsewhere, only
+ * when the connection explicitly allows unencrypted HTTP. Allowing private networks
+ * is a different decision and does not allow HTTP.
  */
 export function assertEndpoint(value: unknown, label: string, allowInsecure: boolean): string {
   if (typeof value !== 'string') throw new Error(`Authorization server metadata has no ${label}`);
@@ -79,8 +82,8 @@ export function assertEndpoint(value: unknown, label: string, allowInsecure: boo
   } catch {
     throw new Error(`Invalid ${label} in authorization server metadata`);
   }
-  if (url.protocol !== 'https:' && !(allowInsecure && url.protocol === 'http:')) {
-    throw new Error(`The ${label} must use HTTPS (${url.origin})`);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && (allowInsecure || isLoopbackUrl(url)))) {
+    throw new Error(`The ${label} must use HTTPS (${url.origin}); allow unencrypted HTTP on the connection to accept it`);
   }
   if (url.username || url.password || url.hash) throw new Error(`Invalid ${label} in authorization server metadata`);
   return url.href;
