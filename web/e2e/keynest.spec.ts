@@ -294,6 +294,18 @@ test.describe.serial('admin journey', () => {
     expect(await (await fetch(proxy, { headers: { authorization: `Bearer ${token}` } })).text()).not.toContain('blocked on connection');
   });
 
+  test('the overview shows today per hour, from local midnight', async () => {
+    await page.locator('#sidebar').getByRole('link', { name: 'Overview', exact: true }).click();
+    await expect(page.getByText('Activity per day')).toBeVisible();
+    await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: 'Today' }).click();
+    await expect(page.getByText('Activity per hour')).toBeVisible();
+    // The agent calls made earlier in this run happened today.
+    await expect(page.getByText(/^Today, .* · [1-9]\d* requests?$/)).toBeVisible();
+    await expect(page.getByText('No agent traffic in this period.').first()).toBeHidden();
+    await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: '30 days' }).click();
+    await expect(page.getByText('Activity per day')).toBeVisible();
+  });
+
   test('collapses the sidebar with the button and the [ key', async () => {
     await page.locator('#sidebar').getByRole('link', { name: 'Overview', exact: true }).click();
     const toggle = page.getByRole('button', { name: /Hide menu/ });

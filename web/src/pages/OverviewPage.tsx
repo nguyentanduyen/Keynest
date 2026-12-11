@@ -25,16 +25,20 @@ const PANEL_COLOR = {
   agents: 'var(--violet)',
   projects: 'var(--teal)',
 };
+/** "09:00" in the viewer's clock. */
+const hourLabel = (ts: number) => `${String(new Date(ts).getHours()).padStart(2, '0')}:00`;
 const tone = (color: string) => ({ '--tone': color }) as CSSProperties;
 
 export function OverviewPage() {
   const { t, fmt } = useI18n();
   const { projects, refreshProjects } = useApp();
   const [days, setDays] = useState('30');
+  const today = days === 'today';
   const [projectId, setProjectId] = useState('');
   const [shown, setShown] = useState<Outcome[]>(OUTCOMES);
   const { data, error, reload } = useLoad(
-    () => api.get<Stats>(`/stats?days=${days}${projectId ? `&projectId=${projectId}` : ''}`),
+    // "Today" starts at the viewer's local midnight, which only the browser knows.
+    () => api.get<Stats>(`/stats?${today ? `since=${new Date().setHours(0, 0, 0, 0)}` : `days=${days}`}${projectId ? `&projectId=${projectId}` : ''}`),
     [days, projectId],
   );
 
@@ -51,7 +55,11 @@ export function OverviewPage() {
     <>
       <Topbar
         title={t('nav.overview')}
-        sub={data ? `${fmt.date(data.range.from)} – ${fmt.date(data.range.to)} · ${t('dash.requestsN', { n: total })}` : undefined}
+        sub={
+          data
+            ? `${data.perHour ? `${t('dash.today')}, ${fmt.date(data.range.from)}` : `${fmt.date(data.range.from)} – ${fmt.date(data.range.to)}`} · ${t('dash.requestsN', { n: total })}`
+            : undefined
+        }
         onRefresh={() => Promise.all([reload(), refreshProjects()])}
       />
       <div className="scroll">
@@ -62,6 +70,7 @@ export function OverviewPage() {
               value={days}
               onChange={setDays}
               options={[
+                { value: 'today', label: t('dash.today') },
                 { value: '7', label: t('dash.days', { n: 7 }) },
                 { value: '30', label: t('dash.days', { n: 30 }) },
                 { value: '90', label: t('dash.days', { n: 90 }) },
@@ -97,7 +106,7 @@ export function OverviewPage() {
               </div>
 
               <div className="panel-head">
-                <span className="caps pip-head" style={tone(SERIES_COLOR.all)}>{t('dash.activityPerDay')}</span>
+                <span className="caps pip-head" style={tone(SERIES_COLOR.all)}>{data.perHour ? t('dash.activityPerHour') : t('dash.activityPerDay')}</span>
                 <span className="desc grow">{t('dash.activityDesc')}</span>
                 <div className="segmented" role="group" aria-label={t('dash.series')}>
                   {OUTCOMES.map((o) => {
@@ -122,11 +131,20 @@ export function OverviewPage() {
                 <StackedColumnChart
                   totalLabel={seriesLabel.all}
                   series={shown.map((o): StackSeries<Outcome> => ({ key: o, label: seriesLabel[o], color: SERIES_COLOR[o] }))}
-                  data={data.perDay.map((d) => ({
-                    key: d.day,
-                    label: fmt.date(d.day),
-                    values: { success: d.success, denied: d.denied, error: d.error },
-                  }))}
+                  keyLabel={data.perHour ? t('chart.hour') : undefined}
+                  data={
+                    data.perHour
+                      ? data.perHour.map((h) => ({
+                          key: String(h.hour),
+                          label: hourLabel(h.hour),
+                          values: { success: h.success, denied: h.denied, error: h.error },
+                        }))
+                      : data.perDay.map((d) => ({
+                          key: d.day,
+                          label: fmt.date(d.day),
+                          values: { success: d.success, denied: d.denied, error: d.error },
+                        }))
+                  }
                 />
               </div>
 

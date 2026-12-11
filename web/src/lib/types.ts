@@ -227,6 +227,8 @@ export interface Stats {
   totals: { success: number; denied: number; error: number };
   last24h: { success: number; denied: number; error: number };
   perDay: Array<{ day: string; success: number; denied: number; error: number }>;
+  /** Only for "today" (a `since` query): hour buckets from the local midnight. */
+  perHour?: Array<{ hour: number; success: number; denied: number; error: number }>;
   byConnection: Array<{ projectId: string; project: string | null; slug: string; calls: number; denied: number; errors: number; lastTs: number }>;
   byAgent: Array<{ name: string; calls: number }>;
   byProject: Array<{ id: string; slug: string; calls: number }>;

@@ -171,6 +171,8 @@ export const vi: Record<MessageKey, string> = {
 
   'dash.range': 'Khoảng thời gian',
   'dash.days': '{n} ngày',
+  'dash.today': 'Hôm nay',
+  'dash.activityPerHour': 'Hoạt động theo giờ',
   'dash.allProjects': 'Tất cả dự án',
   'dash.requests': 'Request',
   'dash.requestsN': '{n} request',
@@ -193,6 +195,7 @@ export const vi: Record<MessageKey, string> = {
   'chart.showTable': 'Xem dạng bảng',
   'chart.showChart': 'Xem biểu đồ',
   'chart.day': 'Ngày',
+  'chart.hour': 'Giờ',
 
   'table.resize': 'Đổi độ rộng cột {col}',
   'table.resizeHint': 'Kéo để đổi độ rộng · nhấp đúp để trả mọi cột về mặc định',

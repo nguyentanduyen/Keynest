@@ -116,6 +116,42 @@ describe('audit stats rollups', () => {
     store.close();
   });
 
+  it('counts "today" from a local midnight, per hour, straight from the log', () => {
+    const store = new Store(':memory:');
+    const log = new AuditLog(store);
+    const now = Date.now();
+    fill(log, 3000, now, 3, 11);
+    // A midnight in UTC+7: not a UTC day boundary, so the daily rollups cannot answer it.
+    const since = Math.floor((now + 7 * HOUR) / DAY) * DAY - 7 * HOUR;
+    const rows = store.all<{ ts: number; action: string; target: string | null; outcome: string; actor_name: string | null; project_id: string | null }>(
+      `SELECT ts, action, target, outcome, actor_name, project_id FROM audit_log
+       WHERE actor_type = 'agent' AND action IN ('proxy.http', 'proxy.git', 'mcp.tool_call', 'agent.auth') AND ts >= ?`,
+      since,
+    );
+    const norm = (o: string) => (o === 'success' || o === 'denied' ? o : 'error');
+
+    const got = log.statsSince({ since, now, scope: null });
+    expect(got.range).toEqual({ from: since, to: now, days: 1 });
+    expect(got.totals.success + got.totals.denied + got.totals.error).toBe(rows.length);
+    expect(got.totals.denied).toBe(rows.filter((r) => norm(r.outcome) === 'denied').length);
+    expect(got.perHour[0]!.hour).toBe(since);
+    expect(got.perHour.every((h, i) => h.hour === since + i * HOUR)).toBe(true);
+    expect(got.perHour.reduce((n, h) => n + h.success + h.denied + h.error, 0)).toBe(rows.length);
+    for (const h of got.perHour) {
+      expect(h.success + h.denied + h.error).toBe(rows.filter((r) => r.ts >= h.hour && r.ts < h.hour + HOUR).length);
+    }
+    const agents = new Map<string, number>();
+    for (const r of rows) if (r.actor_name) agents.set(r.actor_name, (agents.get(r.actor_name) ?? 0) + 1);
+    expect([...got.byAgent].sort(byKey((a) => a.name))).toEqual([...agents].map(([name, calls]) => ({ name, calls })).sort(byKey((a) => a.name)));
+    const github = rows.filter((r) => r.project_id === 'p1' && r.action !== 'agent.auth' && r.target?.startsWith('github'));
+    expect(got.byConnection.find((c) => c.projectId === 'p1' && c.slug === 'github')?.calls ?? 0).toBe(github.length);
+
+    const p2 = log.statsSince({ since, now, scope: null, projectId: 'p2' });
+    expect(p2.totals.success + p2.totals.denied + p2.totals.error).toBe(rows.filter((r) => r.project_id === 'p2').length);
+    expect(log.statsSince({ since, now, scope: [] }).totals).toEqual({ success: 0, denied: 0, error: 0 });
+    store.close();
+  });
+
   it('limits figures to the projects in scope', () => {
     const store = new Store(':memory:');
     const log = new AuditLog(store);

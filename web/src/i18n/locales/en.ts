@@ -170,6 +170,8 @@ export const en = {
 
   'dash.range': 'Time range',
   'dash.days': '{n} day|{n} days',
+  'dash.today': 'Today',
+  'dash.activityPerHour': 'Activity per hour',
   'dash.allProjects': 'All projects',
   'dash.requests': 'Requests',
   'dash.requestsN': '{n} request|{n} requests',
@@ -192,6 +194,7 @@ export const en = {
   'chart.showTable': 'Show as table',
   'chart.showChart': 'Show chart',
   'chart.day': 'Day',
+  'chart.hour': 'Hour',
 
   'table.resize': 'Resize column {col}',
   'table.resizeHint': 'Drag to resize · double-click to reset all columns',

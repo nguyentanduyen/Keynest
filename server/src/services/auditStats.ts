@@ -61,7 +61,7 @@ export function countAuditRow(store: Store, row: StatsRow): void {
 }
 
 // Same rules as countAuditRow/statsSlug, in SQL, for backfilling from audit_log.
-const SOURCE = `
+const source = (where = '') => `
   FROM (
     SELECT ts,
            coalesce(project_id, '') AS project_id,
@@ -75,8 +75,9 @@ const SOURCE = `
              ELSE substr(target, 1, min(instr(target, ' '), instr(target, '/')) - 1)
            END AS slug
     FROM audit_log
-    WHERE actor_type = 'agent' AND action IN (${STATS_ACTIONS.map((a) => `'${a}'`).join(', ')})
+    WHERE actor_type = 'agent' AND action IN (${STATS_ACTIONS.map((a) => `'${a}'`).join(', ')}) ${where}
   )`;
+const SOURCE = source();
 
 /** SQL that empties the rollups and recomputes them from audit_log. */
 export const REBUILD_AUDIT_STATS_SQL = `
@@ -113,6 +114,88 @@ export interface StatsSummary {
  * Dashboard figures for the last `days` days (UTC, today included).
  * `scope` limits to those projects (null = no limit; [] = nothing); `projectId` to one project.
  */
+function scopeFilter(opts: { scope: string[] | null; projectId?: string }): { filter: string; fp: string[] } {
+  if (opts.projectId) return { filter: 'AND project_id = ?', fp: [opts.projectId] };
+  if (opts.scope) return { filter: opts.scope.length ? `AND project_id IN (${opts.scope.map(() => '?').join(', ')})` : 'AND 0', fp: [...opts.scope] };
+  return { filter: '', fp: [] };
+}
+
+export interface StatsSinceSummary extends Omit<StatsSummary, 'perDay'> {
+  perDay: [];
+  /** Hour buckets from `since` (a local midnight, so they line up with the viewer's clock). */
+  perHour: Array<{ hour: number } & Counts>;
+}
+
+/**
+ * Dashboard figures since `since` (e.g. the viewer's local midnight, at most 48 hours back),
+ * read from audit_log itself: the daily rollups are UTC days and cannot be cut at a local
+ * midnight. `firstId` is the first audit row at or after `since`.
+ */
+export function auditStatsSince(
+  store: Store,
+  firstId: number,
+  opts: { since: number; now: number; scope: string[] | null; projectId?: string },
+): StatsSinceSummary {
+  const { since, now } = opts;
+  const { filter, fp } = scopeFilter(opts);
+  const rows = store.all<{ h: number; project_id: string; slug: string; agent: string; outcome: Outcome; n: number; last: number }>(
+    `SELECT CAST((ts - ?) / ${HOUR_MS} AS INTEGER) AS h, project_id, slug, agent, outcome, count(*) AS n, max(ts) AS last
+     ${source('AND id >= ?')} WHERE ts >= ? ${filter}
+     GROUP BY h, project_id, slug, agent, outcome`,
+    since,
+    firstId,
+    since,
+    ...fp,
+  );
+
+  const hours = Math.max(1, Math.ceil((now - since + 1) / HOUR_MS));
+  const perHour = Array.from({ length: hours }, (_, i) => ({ hour: since + i * HOUR_MS, ...zero() }));
+  const totals = zero();
+  const conns = new Map<string, StatsSummary['byConnection'][number]>();
+  const agents = new Map<string, number>();
+  const projects = new Map<string, number>();
+  for (const r of rows) {
+    totals[r.outcome] += r.n;
+    const bucket = perHour[r.h];
+    if (bucket) bucket[r.outcome] += r.n;
+    if (r.slug) {
+      const key = `${r.project_id}\u0000${r.slug}`;
+      const c = conns.get(key) ?? { projectId: r.project_id, slug: r.slug, calls: 0, denied: 0, errors: 0, lastTs: 0 };
+      c.calls += r.n;
+      if (r.outcome === 'denied') c.denied += r.n;
+      if (r.outcome === 'error') c.errors += r.n;
+      c.lastTs = Math.max(c.lastTs, r.last);
+      conns.set(key, c);
+    }
+    if (r.agent) agents.set(r.agent, (agents.get(r.agent) ?? 0) + r.n);
+    if (r.project_id) projects.set(r.project_id, (projects.get(r.project_id) ?? 0) + r.n);
+  }
+  const byName = <T extends { calls: number }>(key: (x: T) => string) => (a: T, b: T) => b.calls - a.calls || key(a).localeCompare(key(b));
+
+  return {
+    range: { from: since, to: now, days: 1 },
+    totals,
+    last24h: last24h(store, now, filter, fp),
+    perDay: [],
+    perHour,
+    byConnection: [...conns.values()].sort(byName((c) => `${c.projectId}/${c.slug}`)).slice(0, 50),
+    byAgent: [...agents].map(([name, calls]) => ({ name, calls })).sort(byName((a) => a.name)).slice(0, 8),
+    byProject: [...projects].map(([id, calls]) => ({ id, calls })).sort(byName((p) => p.id)).slice(0, 8),
+  };
+}
+
+function last24h(store: Store, now: number, filter: string, fp: string[]): Counts {
+  const out = zero();
+  for (const r of store.all<{ outcome: Outcome; n: number }>(
+    `SELECT outcome, sum(calls) AS n FROM audit_stats_hourly WHERE hour >= ? ${filter} GROUP BY outcome`,
+    Math.floor((now - DAY_MS) / HOUR_MS) * HOUR_MS,
+    ...fp,
+  )) {
+    out[r.outcome] += r.n;
+  }
+  return out;
+}
+
 export function auditStatsSummary(
   store: Store,
   opts: { days: number; now: number; scope: string[] | null; projectId?: string },
@@ -120,15 +203,7 @@ export function auditStatsSummary(
   const { days, now } = opts;
   const from = Math.floor((now - (days - 1) * DAY_MS) / DAY_MS) * DAY_MS;
 
-  let filter = '';
-  const fp: string[] = [];
-  if (opts.projectId) {
-    filter = 'AND project_id = ?';
-    fp.push(opts.projectId);
-  } else if (opts.scope) {
-    filter = opts.scope.length ? `AND project_id IN (${opts.scope.map(() => '?').join(', ')})` : 'AND 0';
-    fp.push(...opts.scope);
-  }
+  const { filter, fp } = scopeFilter(opts);
 
   const perDayMap = new Map<string, Counts>();
   for (let t = from; t <= now; t += DAY_MS) perDayMap.set(new Date(t).toISOString().slice(0, 10), zero());
@@ -141,15 +216,6 @@ export function auditStatsSummary(
     totals[r.outcome] += r.n;
     const day = perDayMap.get(new Date(r.day).toISOString().slice(0, 10));
     if (day) day[r.outcome] += r.n;
-  }
-
-  const last24h = zero();
-  for (const r of store.all<{ outcome: Outcome; n: number }>(
-    `SELECT outcome, sum(calls) AS n FROM audit_stats_hourly WHERE hour >= ? ${filter} GROUP BY outcome`,
-    Math.floor((now - DAY_MS) / HOUR_MS) * HOUR_MS,
-    ...fp,
-  )) {
-    last24h[r.outcome] += r.n;
   }
 
   const byConnection = store.all<StatsSummary['byConnection'][number]>(
@@ -178,7 +244,7 @@ export function auditStatsSummary(
   return {
     range: { from, to: now, days },
     totals,
-    last24h,
+    last24h: last24h(store, now, filter, fp),
     perDay: [...perDayMap.entries()].map(([day, v]) => ({ day, ...v })),
     byConnection,
     byAgent,

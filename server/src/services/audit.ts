@@ -1,6 +1,6 @@
 import { sha256Hex } from '../crypto/random.js';
 import type { Store } from '../db/store.js';
-import { auditStatsSummary, countAuditRow, type StatsSummary } from './auditStats.js';
+import { auditStatsSince, auditStatsSummary, countAuditRow, type StatsSinceSummary, type StatsSummary } from './auditStats.js';
 
 export type ActorType = 'user' | 'agent' | 'system';
 export type Outcome = 'success' | 'denied' | 'error';
@@ -337,5 +337,10 @@ export class AuditLog {
   /** Dashboard figures from the rollup tables (see auditStats.ts). */
   stats(opts: { days: number; now: number; scope: string[] | null; projectId?: string }): StatsSummary {
     return auditStatsSummary(this.store, opts);
+  }
+
+  /** Dashboard figures since a recent moment, such as the viewer's local midnight (see auditStatsSince). */
+  statsSince(opts: { since: number; now: number; scope: string[] | null; projectId?: string }): StatsSinceSummary {
+    return auditStatsSince(this.store, this.firstIdFrom(opts.since), opts);
   }
 }

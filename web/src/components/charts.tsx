@@ -17,10 +17,13 @@ export function StackedColumnChart<K extends string>({
   data,
   series,
   totalLabel,
+  keyLabel,
 }: {
   data: Array<{ key: string; label: string; values: Record<K, number> }>;
   series: Array<StackSeries<K>>;
   totalLabel: string;
+  /** Heading of the first column in the table view (default: "Day"). */
+  keyLabel?: string;
 }) {
   const { t, fmt } = useI18n();
   const [asTable, setAsTable] = useState(false);
@@ -52,7 +55,7 @@ export function StackedColumnChart<K extends string>({
           <Table id="chart-days">
             <thead>
               <tr>
-                <th>{t('chart.day')}</th>
+                <th>{keyLabel ?? t('chart.day')}</th>
                 {series.map((s) => (
                   <th key={s.key} className="num">{s.label}</th>
                 ))}
