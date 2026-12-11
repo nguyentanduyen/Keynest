@@ -154,8 +154,12 @@ test.describe.serial('admin journey', () => {
     await expect(access).toHaveAttribute('aria-expanded', 'true'); // reopened by Save to show the problem
     await expect(dialog.locator('#c-testpath')).toBeFocused();
     await dialog.locator('#c-testpath').fill('/user');
-    await dialog.getByRole('button', { name: /^Git/ }).click();
-    await dialog.getByLabel('Allow clone, fetch and pull').check();
+    const gitPart = dialog.getByRole('button', { name: /^Git/ });
+    await expect(gitPart).toContainText('Clone, fetch, pull and push'); // on by default for a GitHub template
+    await gitPart.click();
+    await expect(dialog.getByLabel('Allow clone, fetch and pull')).toBeChecked();
+    await expect(dialog.getByLabel('Also allow push')).toBeChecked();
+    await dialog.getByLabel('Also allow push').uncheck();
     await expect(dialog.locator('#c-giturl')).toHaveAttribute('placeholder', 'https://github.com');
     await dialog.locator('#c-gitrepos').fill('acme/../x');
     await dialog.locator('#c-gitrepos').blur();

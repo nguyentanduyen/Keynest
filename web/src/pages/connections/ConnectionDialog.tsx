@@ -61,6 +61,9 @@ interface Form {
   gitUsername: string;
 }
 
+/** Template families whose service also speaks git over HTTPS. */
+const GIT_FAMILIES = new Set(['github', 'gitlab']);
+
 const GIT_REPO_RE = /^(?:\*\*|\*|[A-Za-z0-9_][A-Za-z0-9_.+-]*)(?:\/(?:\*\*|\*|[A-Za-z0-9_][A-Za-z0-9_.+-]*))*$/;
 
 /** Repository patterns, one per line or separated by commas. */
@@ -229,7 +232,8 @@ function blankForm(kind: 'http' | 'mcp'): Form {
     testPath: '',
     forwardHeadersText: '',
     gitEnabled: false,
-    gitPush: false,
+    // Ticking git offers push too: most admins who want clone also want push.
+    gitPush: true,
     gitReposText: '**',
     gitUrl: '',
     gitUsername: 'oauth2',
@@ -468,6 +472,8 @@ export function ConnectionDialog({
       transport: config.transport ?? 'streamable-http',
       rulesText: tpl.kind === 'http' ? rulesToText(config.policy?.rules ?? []) : '',
       testPath: config.settings?.testPath ?? '',
+      // Git hosts: clone, fetch, pull and push are on from the start (untick to narrow).
+      gitEnabled: tpl.kind === 'http' && GIT_FAMILIES.has(tpl.family ?? ''),
       ...keep,
     };
     next = applyAuth(next, config.auth, existing, tplTypes);
