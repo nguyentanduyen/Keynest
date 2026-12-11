@@ -1,5 +1,6 @@
-import { CloudDownload, Plus, ScanSearch, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, CloudDownload, Plus, ScanSearch, Search as SearchIcon, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, Dialog, Field, Segmented } from '../../components/ui';
 import { useI18n, type MessageKey } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
@@ -331,6 +332,29 @@ function activeRefs(form: Form): SecretRef[] {
   }
 }
 
+/** Optional parts of the dialog, folded by default. */
+const PARTS = ['authMore', 'access', 'git', 'network'] as const;
+type Part = (typeof PARTS)[number];
+/** The validation keys inside each part. */
+const PART_KEYS: Record<Part, readonly string[]> = {
+  authMore: ['resource'],
+  access: ['rules', 'testPath', 'forwardHeaders'],
+  git: ['gitRepos', 'gitUrl', 'gitUsername'],
+  network: ['timeout', 'maxResponse'],
+};
+
+const REF_KEYS = ['bearer', 'basicUser', 'basicPass', 'oauthClientId', 'oauthClientSecret'] as const;
+
+/** Every "new secret" slot named `name` now points at the stored secret of that name. */
+function markExisting(form: Form, name: string): Form {
+  const next = { ...form };
+  for (const key of REF_KEYS) {
+    const ref = next[key];
+    if (ref.mode === 'new' && ref.name === name) next[key] = { ...ref, mode: 'existing', value: '' };
+  }
+  return next;
+}
+
 function buildAuth(form: Form): AuthConfig {
   switch (form.authType) {
     case 'none':
@@ -395,8 +419,12 @@ export function ConnectionDialog({
   onSaved: (conn: Connection) => void;
 }) {
   const { t } = useI18n();
-  const existing = useMemo(() => new Set(secrets.map((s) => s.name)), [secrets]);
-  const types = useMemo(() => new Map(secrets.map((s) => [s.name, s.type] as const)), [secrets]);
+  // Secrets this dialog already created on an earlier Save whose connection step then failed:
+  // they exist now, so a retry picks them instead of creating them again (which would conflict).
+  const [created, setCreated] = useState<Secret[]>([]);
+  const allSecrets = useMemo(() => [...secrets, ...created.filter((c) => !secrets.some((s) => s.name === c.name))], [secrets, created]);
+  const existing = useMemo(() => new Set(allSecrets.map((s) => s.name)), [allSecrets]);
+  const types = useMemo(() => new Map(allSecrets.map((s) => [s.name, s.type] as const)), [allSecrets]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState('');
   const [form, setForm] = useState<Form>(() => (connection ? formFromConnection(connection, existing, types) : blankForm('http')));
@@ -488,6 +516,11 @@ export function ConnectionDialog({
     return Boolean(urlChanged);
   };
 
+  // A "private network" answer is fixed by a checkbox in the folded network part: show it.
+  useEffect(() => {
+    if (detect?.result && !detect.result.ok && detect.result.reason === 'private_network') setOpenParts((prev) => new Set([...prev, 'network']));
+  }, [detect?.result]);
+
   // A "private network" answer is fixed by the checkbox: try again as soon as it is ticked.
   useEffect(() => {
     if (detect?.result && !detect.result.ok && detect.result.reason === 'private_network' && form.allowPrivateNetwork) void runDetect();
@@ -570,6 +603,10 @@ export function ConnectionDialog({
     return [...names].filter((n) => !existing.has(n));
   }, [form.authType, form.headers, form.query, existing]);
 
+  /** What the chosen template says about each secret it expects (shown as a hint, saved as the description). */
+  const tplSecrets = useMemo(() => new Map((currentTpl?.secrets ?? []).map((s) => [s.name, s] as const)), [currentTpl]);
+  const secretHint = (ref: SecretRef) => (ref.mode === 'new' ? tplSecrets.get(ref.name)?.description : undefined);
+
   const refCheck = (ref: SecretRef): Check => {
     if (ref.mode === 'existing') return ref.name ? null : { key: 'v.required' };
     if (ref.mode === 'literal') return rules.required(ref.value);
@@ -582,7 +619,7 @@ export function ConnectionDialog({
   const auth = form.authType;
   const codeFlow = auth === 'oauth2_authorization_code';
   const gitOn = form.kind === 'http' && form.gitEnabled;
-  const val = useValidation({
+  const checks = {
     name: first(rules.required(form.name), rules.maxLength(form.name, 100)),
     slug: rules.connectionSlug(form.slug),
     url: rules.httpUrl(form.url),
@@ -606,7 +643,20 @@ export function ConnectionDialog({
     gitUsername: gitOn && !/^[^:\s]{1,100}$/.test(form.gitUsername) ? { key: 'conn.gitUsernameInvalid' } : null,
     timeout: rules.intRange(form.timeoutSec, 1, 300),
     maxResponse: rules.intRange(form.maxResponseMb, 1, 100),
-  });
+  } satisfies Record<string, Check>;
+  const val = useValidation(checks);
+  type CheckKey = keyof typeof checks;
+
+  // Optional parts of the form fold away; a part opens by itself when Save finds a problem in it.
+  const [openParts, setOpenParts] = useState<ReadonlySet<Part>>(new Set());
+  const togglePart = (part: Part) =>
+    setOpenParts((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(part)) next.add(part);
+      return next;
+    });
+  const partBad = (part: Part) => PART_KEYS[part].some((k) => checks[k as CheckKey]);
+  const partShowsError = (part: Part) => PART_KEYS[part].some((k) => val.invalid(k as CheckKey));
   const picker = (key: 'bearer' | 'basicUser' | 'basicPass' | 'clientId' | 'clientSecret') => ({
     invalid: val.invalid(key),
     onBlur: () => val.touch(key),
@@ -616,20 +666,30 @@ export function ConnectionDialog({
     setError(null);
     // Detect before creating if the URL was never checked: a switched template must be reviewed first.
     if (canDetect && detect?.key !== detectKey && (await runDetect())) return;
+    const bad = PARTS.filter(partBad);
+    // Synchronously, so validate() can focus the first invalid field inside a part that was folded.
+    if (bad.length) flushSync(() => setOpenParts((prev) => new Set([...prev, ...bad])));
     if (!val.validate()) {
       setError(t('v.fixErrors'));
       return;
     }
-    const toCreate: Array<{ name: string; value: string; type: SecretType }> = [];
+    const toCreate = new Map<string, { name: string; value: string; type: SecretType; description?: string }>();
+    const add = (name: string, value: string, type: SecretType) => {
+      const description = tplSecrets.get(name)?.description;
+      if (!toCreate.has(name)) toCreate.set(name, { name, value, type, ...(description ? { description } : {}) });
+    };
     for (const ref of activeRefs(form)) {
-      if (ref.mode === 'new') toCreate.push({ name: ref.name, value: ref.value, type: ref.type });
+      if (ref.mode === 'new') add(ref.name, ref.value, ref.type);
     }
-    for (const name of customMissing) toCreate.push({ name, value: customNew[name]!, type: 'api_key' });
+    for (const name of customMissing) add(name, customNew[name]!, tplSecrets.get(name)?.type ?? 'api_key');
 
     setBusy(true);
     try {
-      for (const s of toCreate) {
-        await api.post(`/projects/${project.id}/secrets`, s);
+      for (const s of toCreate.values()) {
+        const res = await api.post<{ secret: Secret }>(`/projects/${project.id}/secrets`, s);
+        setCreated((list) => [...list, res.secret]);
+        // From now on this slot points at the stored secret, also if the connection step below fails.
+        setForm((f) => markExisting(f, s.name));
       }
       const settings = {
         allowPrivateNetwork: form.allowPrivateNetwork,
@@ -659,8 +719,27 @@ export function ConnectionDialog({
     }
   };
 
+  // ------------------------------------------------------ folded parts
+  const accessSummary =
+    form.kind === 'http'
+      ? t('conn.accessSummary', { allow: parsedRules.rules.filter((r) => !r.deny).length, deny: parsedRules.rules.filter((r) => r.deny).length })
+      : form.allowAllTools
+        ? t('conn.allowAllTools')
+        : t('conn.toolsSelected', { n: form.tools.length });
+  const gitSummary = !form.gitEnabled ? t('conn.gitSummaryOff') : form.gitPush ? t('conn.gitSummaryPush') : t('conn.gitSummaryRead');
+  const networkSummary = `${form.allowPrivateNetwork ? t('conn.netSummaryPrivate') : t('conn.netSummaryPublic')} · ${form.timeoutSec} ${t('common.seconds')} · ${form.maxResponseMb} MB`;
+  const authMoreSummary =
+    [form.oauthScope.trim() && `scope: ${form.oauthScope.trim()}`, form.authType === 'oauth2_client_credentials' && form.oauthAudience.trim() && `audience: ${form.oauthAudience.trim()}`, form.authType === 'oauth2_authorization_code' && form.oauthResource.trim() && `resource: ${form.oauthResource.trim()}`]
+      .filter(Boolean)
+      .join(' · ') || t('conn.defaultsSummary');
+  const fold = (part: Part, title: string, summary: string, body: ReactNode, sub = false) => (
+    <Fold title={title} summary={summary} open={openParts.has(part)} onToggle={() => togglePart(part)} problem={partShowsError(part)} sub={sub}>
+      {body}
+    </Fold>
+  );
+
   const secretPicker = (ref: SecretRef, onChange: (r: SecretRef) => void, opts: { allowLiteral?: boolean; id: string; invalid: boolean; onBlur: () => void }) => (
-    <SecretPicker refValue={ref} onChange={onChange} secrets={secrets} allowLiteral={opts.allowLiteral} id={opts.id} invalid={opts.invalid} onBlur={opts.onBlur} />
+    <SecretPicker refValue={ref} onChange={onChange} secrets={allSecrets} allowLiteral={opts.allowLiteral} id={opts.id} invalid={opts.invalid} onBlur={opts.onBlur} hint={secretHint(ref)} />
   );
 
   return (
@@ -681,16 +760,7 @@ export function ConnectionDialog({
     >
       {!editing && (
         <Field label={t('conn.template')} htmlFor="c-tpl" help={t('conn.templateHelp')}>
-          <select id="c-tpl" className="select" value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
-            <option value="">{t('conn.templateNone')}</option>
-            {['HTTP API', 'MCP server'].map((cat) => (
-              <optgroup key={cat} label={cat}>
-                {templates.filter((x) => x.category === cat).map((x) => (
-                  <option key={x.id} value={x.id}>{x.name}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+          <TemplatePicker id="c-tpl" templates={templates} value={templateId} onChange={applyTemplate} />
         </Field>
       )}
       <Field label={t('conn.kind')}>
@@ -780,13 +850,13 @@ export function ConnectionDialog({
       {form.authType === 'custom' && (
         <>
           <Field label={t('auth.headers')} help={t('auth.templateHelp')} error={val.error('headers')}>
-            <TemplateRows onBlur={() => val.touch('headers')} rows={form.headers} onChange={(rows) => set('headers', rows)} secrets={secrets} namePlaceholder="Authorization" />
+            <TemplateRows onBlur={() => val.touch('headers')} rows={form.headers} onChange={(rows) => set('headers', rows)} secrets={allSecrets} namePlaceholder="Authorization" />
           </Field>
           <Field label={t('auth.queryParams')} error={val.error('query')}>
-            <TemplateRows onBlur={() => val.touch('query')} rows={form.query} onChange={(rows) => set('query', rows)} secrets={secrets} namePlaceholder="api_key" />
+            <TemplateRows onBlur={() => val.touch('query')} rows={form.query} onChange={(rows) => set('query', rows)} secrets={allSecrets} namePlaceholder="api_key" />
           </Field>
           {customMissing.map((name) => (
-            <Field key={name} label={<span className="mono">{name}</span>} help={t('conn.newSecretHelp')} error={val.invalid('customNew') && !customNew[name] ? t('v.required') : undefined}>
+            <Field key={name} label={<span className="mono">{name}</span>} help={tplSecrets.get(name)?.description ?? t('conn.newSecretHelp')} error={val.invalid('customNew') && !customNew[name] ? t('v.required') : undefined}>
               <input type="password" className="input mono" autoComplete="off" onBlur={() => val.touch('customNew')} aria-invalid={val.invalid('customNew') && !customNew[name] ? true : undefined} placeholder={t('secret.pasteValue')} value={customNew[name] ?? ''} onChange={(e) => setCustomNew({ ...customNew, [name]: e.target.value })} />
             </Field>
           ))}
@@ -799,18 +869,22 @@ export function ConnectionDialog({
           </Field>
           <Field label={t('auth.clientId')} error={val.error('clientId')}>{secretPicker(form.oauthClientId, (r) => set('oauthClientId', r), { id: 'c-cid', allowLiteral: true, ...picker('clientId') })}</Field>
           <Field label={t('auth.clientSecret')} error={val.error('clientSecret')}>{secretPicker(form.oauthClientSecret, (r) => set('oauthClientSecret', r), { id: 'c-csec', ...picker('clientSecret') })}</Field>
-          <Field label={t('auth.scope')} htmlFor="c-scope">
-            <input id="c-scope" className="input mono" value={form.oauthScope} onChange={(e) => set('oauthScope', e.target.value)} />
-          </Field>
-          <Field label={t('auth.audience')} htmlFor="c-aud">
-            <input id="c-aud" className="input mono" value={form.oauthAudience} onChange={(e) => set('oauthAudience', e.target.value)} />
-          </Field>
-          <Field label={t('auth.clientAuth')} htmlFor="c-cauth">
-            <select id="c-cauth" className="select" style={{ width: 260 }} value={form.oauthClientAuth} onChange={(e) => set('oauthClientAuth', e.target.value as 'basic' | 'body')}>
-              <option value="basic">HTTP Basic</option>
-              <option value="body">{t('auth.clientAuthBody')}</option>
-            </select>
-          </Field>
+          {fold('authMore', t('conn.moreOptions'), authMoreSummary, (
+            <>
+              <Field label={t('auth.scope')} htmlFor="c-scope">
+                <input id="c-scope" className="input mono" value={form.oauthScope} onChange={(e) => set('oauthScope', e.target.value)} />
+              </Field>
+              <Field label={t('auth.audience')} htmlFor="c-aud">
+                <input id="c-aud" className="input mono" value={form.oauthAudience} onChange={(e) => set('oauthAudience', e.target.value)} />
+              </Field>
+              <Field label={t('auth.clientAuth')} htmlFor="c-cauth">
+                <select id="c-cauth" className="select" style={{ width: 260 }} value={form.oauthClientAuth} onChange={(e) => set('oauthClientAuth', e.target.value as 'basic' | 'body')}>
+                  <option value="basic">HTTP Basic</option>
+                  <option value="body">{t('auth.clientAuthBody')}</option>
+                </select>
+              </Field>
+            </>
+          ), true)}
         </>
       )}
 
@@ -856,17 +930,20 @@ export function ConnectionDialog({
               )}
             </>
           )}
-          <Field label={t('auth.scope')} htmlFor="c-scope" help={t('auth.scopeHelp')}>
-            <input id="c-scope" className="input mono" value={form.oauthScope} onChange={(e) => set('oauthScope', e.target.value)} />
-          </Field>
-          <Field label={t('auth.resource')} htmlFor="c-res" help={t('auth.resourceHelp')} error={val.error('resource')}>
-            <input id="c-res" className="input mono" {...val.bind('resource')} value={form.oauthResource} onChange={(e) => set('oauthResource', e.target.value)} />
-          </Field>
+          {fold('authMore', t('conn.moreOptions'), authMoreSummary, (
+            <>
+              <Field label={t('auth.scope')} htmlFor="c-scope" help={t('auth.scopeHelp')}>
+                <input id="c-scope" className="input mono" value={form.oauthScope} onChange={(e) => set('oauthScope', e.target.value)} />
+              </Field>
+              <Field label={t('auth.resource')} htmlFor="c-res" help={t('auth.resourceHelp')} error={val.error('resource')}>
+                <input id="c-res" className="input mono" {...val.bind('resource')} value={form.oauthResource} onChange={(e) => set('oauthResource', e.target.value)} />
+              </Field>
+            </>
+          ), true)}
         </>
       )}
 
-      <div className="fieldset-title caps">{t('conn.accessSection')}</div>
-      {form.kind === 'http' ? (
+      {fold('access', t('conn.accessSection'), accessSummary, form.kind === 'http' ? (
         <>
           <div className="row" style={{ alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <Button icon={<CloudDownload />} busy={ruleFetch?.busy} disabled={!canFetchRules} onClick={() => void fetchRules()}>
@@ -896,11 +973,11 @@ export function ConnectionDialog({
           </label>
           {!form.allowAllTools && editing && <div className="small muted" style={{ marginTop: 4 }}>{t('conn.toolsSelected', { n: form.tools.length })}</div>}
         </Field>
-      )}
+      ))}
 
-      {form.kind === 'http' && (
+      {form.kind === 'http' &&
+        fold('git', t('conn.gitSection'), gitSummary, (
         <>
-          <div className="fieldset-title caps">{t('conn.gitSection')}</div>
           <Field label={t('conn.git')} help={t('conn.gitHelp')}>
             <div style={{ display: 'grid', gap: 4 }}>
               <label className="check">
@@ -927,9 +1004,10 @@ export function ConnectionDialog({
             </>
           )}
         </>
-      )}
+        ))}
 
-      <div className="fieldset-title caps">{t('conn.networkSection')}</div>
+      {fold('network', t('conn.networkSection'), networkSummary, (
+        <>
       <Field label={t('conn.privateNetwork')} help={t('conn.privateNetworkHelp')}>
         <label className="check">
           <input type="checkbox" checked={form.allowPrivateNetwork} onChange={(e) => set('allowPrivateNetwork', e.target.checked)} /> {t('conn.allowPrivate')}
@@ -943,6 +1021,9 @@ export function ConnectionDialog({
           <span className="muted small">{t('conn.maxResponse')}</span>
         </div>
       </Field>
+        </>
+      ))}
+      <div className="fieldset-title" />
       <Field label={t('common.state')}>
         <label className="check">
           <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} /> {t('conn.enabledLabel')}
@@ -953,7 +1034,174 @@ export function ConnectionDialog({
   );
 }
 
+// ------------------------------------------------------------- folds
+
+/** An optional part of the form: a header that shows a one-line summary while folded. */
+function Fold({ title, summary, open, onToggle, problem, sub, children }: { title: string; summary: string; open: boolean; onToggle: () => void; problem: boolean; sub?: boolean; children: ReactNode }) {
+  const { t } = useI18n();
+  const bodyId = useId();
+  return (
+    <div className={sub ? 'fold sub' : 'fold'}>
+      <button type="button" className="fold-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+        <ChevronRight className="fold-chevron" aria-hidden />
+        <span className={sub ? 'small' : 'caps'}>{title}</span>
+        {problem && <span className="fold-bad small">{t('conn.partHasErrors')}</span>}
+        {!open && <span className="fold-summary small muted">{summary}</span>}
+      </button>
+      <div id={bodyId} className="fold-body" hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------- pickers
+
+const TEMPLATE_CATEGORIES = ['HTTP API', 'MCP server'];
+
+/** Lowercase without diacritics, so "jira" also finds "Jíra" and Vietnamese input matches. */
+const fold = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/**
+ * Templates matching every word of the query (name, category, slug, URL, family, description),
+ * grouped by category; within a group, templates whose name matches come first.
+ */
+export function matchTemplates(templates: Template[], query: string): Template[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const hits = words.length
+    ? templates.filter((x) => {
+        const hay = fold(`${x.name} ${x.category} ${x.slug} ${x.url} ${x.family ?? ''} ${x.description}`);
+        return words.every((w) => hay.includes(w));
+      })
+    : templates;
+  const byName = (x: Template) => (words.length && words.every((w) => fold(x.name).includes(w)) ? 0 : 1);
+  const catIndex = (x: Template) => {
+    const i = TEMPLATE_CATEGORIES.indexOf(x.category);
+    return i < 0 ? TEMPLATE_CATEGORIES.length : i;
+  };
+  return hits
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => catIndex(a.x) - catIndex(b.x) || byName(a.x) - byName(b.x) || a.i - b.i)
+    .map((e) => e.x);
+}
+
+/** Searchable template list (combobox): type to filter, arrows + Enter to pick. */
+function TemplatePicker({ id, templates, value, onChange }: { id: string; templates: Template[]; value: string; onChange: (id: string) => void }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selected = templates.find((x) => x.id === value);
+  const matches = useMemo(() => matchTemplates(templates, query), [templates, query]);
+  // "Start from scratch" is offered while nothing is typed.
+  const options = useMemo(() => [...(query.trim() ? [] : [undefined]), ...matches], [matches, query]);
+  const listId = `${id}-list`;
+
+  useEffect(() => {
+    if (open) listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
+  const openList = () => {
+    setQuery('');
+    setActive(Math.max(0, value ? templates.findIndex((x) => x.id === value) + 1 : 0));
+    setOpen(true);
+  };
+  const choose = (tpl: Template | undefined) => {
+    setOpen(false);
+    setQuery('');
+    inputRef.current?.blur();
+    if ((tpl?.id ?? '') !== value) onChange(tpl?.id ?? '');
+  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) return openList();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((a) => (options.length ? (a + step + options.length) % options.length : 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && options.length) choose(options[Math.min(active, options.length - 1)]);
+    } else if (e.key === 'Escape' && open) {
+      // Close the list only, not the dialog.
+      e.stopPropagation();
+      e.nativeEvent.stopImmediatePropagation();
+      setOpen(false);
+      setQuery('');
+    }
+  };
+
+  let lastCat: string | null = null;
+  return (
+    <div>
+      <div className="search">
+        <SearchIcon aria-hidden />
+        <input
+          ref={inputRef}
+          id={id}
+          className="input"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={open && options.length ? `${id}-opt-${Math.min(active, options.length - 1)}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={selected ? selected.name : t('conn.templateSearch')}
+          value={open ? query : (selected?.name ?? '')}
+          onFocus={openList}
+          onClick={() => !open && openList()}
+          onBlur={() => {
+            setOpen(false);
+            setQuery('');
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        {open && <kbd>{t('conn.templateCount', { n: matches.length })}</kbd>}
+      </div>
+      {open && (
+        <ul ref={listRef} id={listId} role="listbox" className="tpl-list" aria-label={t('conn.template')}>
+          {options.length === 0 && <li className="tpl-empty muted small">{t('conn.templateNoMatch', { query: query.trim() })}</li>}
+          {options.map((tpl, i) => {
+            const header = tpl && tpl.category !== lastCat ? tpl.category : null;
+            if (tpl) lastCat = tpl.category;
+            return (
+              <Fragment key={tpl?.id ?? ''}>
+                {header && (
+                  <li role="presentation" className="tpl-group caps">
+                    {header}
+                  </li>
+                )}
+                <li
+                  id={`${id}-opt-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  className="tpl-option"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => choose(tpl)}
+                >
+                  <span className="tpl-name">
+                    {tpl ? tpl.name : t('conn.templateNone')}
+                    {(tpl?.id ?? '') === value && <span className="muted"> ✓</span>}
+                  </span>
+                  {tpl && <span className="tpl-desc muted small">{tpl.description}</span>}
+                </li>
+              </Fragment>
+            );
+          })}
+        </ul>
+      )}
+      {!open && selected && <div className="small muted" style={{ marginTop: 4 }}>{selected.description}</div>}
+    </div>
+  );
+}
 
 function SecretPicker({
   refValue,
@@ -963,6 +1211,7 @@ function SecretPicker({
   id,
   invalid,
   onBlur,
+  hint,
 }: {
   refValue: SecretRef;
   onChange: (r: SecretRef) => void;
@@ -971,6 +1220,8 @@ function SecretPicker({
   id: string;
   invalid?: boolean;
   onBlur?: () => void;
+  /** What the template says this secret is, shown while it is being created. */
+  hint?: string;
 }) {
   const { t } = useI18n();
   const selectValue = refValue.mode === 'existing' ? `s:${refValue.name}` : refValue.mode;
@@ -1010,6 +1261,7 @@ function SecretPicker({
           </select>
         </div>
       )}
+      {refValue.mode === 'new' && <div className="small muted" style={{ marginTop: 4 }}>{hint ? `${hint} · ${t('conn.newSecretHelp')}` : t('conn.newSecretHelp')}</div>}
       {refValue.mode === 'literal' && (
         <input className="input" style={{ marginTop: 6 }} aria-invalid={valueBad || undefined} value={refValue.value} onChange={(e) => onChange({ ...refValue, value: e.target.value })} placeholder={t('conn.plainTextPlaceholder')} />
       )}

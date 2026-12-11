@@ -192,7 +192,11 @@ export function ConnectionsPage({ project }: { project: Project }) {
           project={project}
           secrets={data.secrets}
           connection={dialog.mode === 'edit' ? dialog.conn : undefined}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setDialog(null);
+            // A Save that created secrets but then failed to create the connection leaves them behind.
+            void reload();
+          }}
           onSaved={async (conn) => {
             setDialog(null);
             await reload();

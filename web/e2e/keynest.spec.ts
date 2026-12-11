@@ -103,6 +103,30 @@ test.describe.serial('admin journey', () => {
     await expect(page.getByRole('cell', { name: 'ADDED_ELSEWHERE' })).toBeVisible();
   });
 
+  test('finds a connection template by searching', async () => {
+    await page.locator('#sidebar').getByRole('link', { name: 'Connections' }).click();
+    await page.getByRole('button', { name: 'Add connection' }).first().click();
+    const dialog = page.getByRole('dialog');
+    const search = dialog.getByRole('combobox', { name: 'Template' });
+    await search.click();
+    await search.fill('netlify mcp');
+    const list = dialog.getByRole('listbox');
+    await expect(list.getByRole('option')).toHaveCount(1);
+    await expect(list.getByRole('option')).toContainText('Netlify MCP');
+    await search.fill('zzz-nothing');
+    await expect(list.getByText(/No template matches/)).toBeVisible();
+    await search.fill('supabase data');
+    await search.press('Enter');
+    await expect(dialog.getByRole('listbox')).toBeHidden();
+    await expect(search).toHaveValue('Supabase project Data API');
+    await expect(dialog.locator('#c-name')).toHaveValue('Supabase project Data API');
+    await search.focus();
+    await search.press('Escape');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
   test('adds an HTTP connection, creating a secret inline', async () => {
     await page.locator('#sidebar').getByRole('link', { name: 'Connections' }).click();
     await page.getByRole('button', { name: 'Add connection' }).first().click();
@@ -116,6 +140,21 @@ test.describe.serial('admin journey', () => {
     await dialog.getByPlaceholder('SECRET_NAME').fill('GITHUB_TOKEN');
     await dialog.getByPlaceholder('Paste value…').fill('ghp_e2eFakeTokenValue0123456789');
     await shot(page, '03-connection-dialog');
+    // Optional parts start folded, with a summary of what they hold.
+    const access = dialog.getByRole('button', { name: /What agents may do/ });
+    await expect(access).toHaveAttribute('aria-expanded', 'false');
+    await expect(access).toContainText(/1 allow, \d+ deny rules/);
+    await expect(dialog.locator('#c-rules')).toBeHidden();
+    await access.click();
+    await expect(dialog.locator('#c-rules')).toBeVisible();
+    await dialog.locator('#c-testpath').fill('no-slash');
+    await access.click();
+    await expect(access).toContainText('Needs attention');
+    await dialog.getByRole('button', { name: 'Create connection' }).click();
+    await expect(access).toHaveAttribute('aria-expanded', 'true'); // reopened by Save to show the problem
+    await expect(dialog.locator('#c-testpath')).toBeFocused();
+    await dialog.locator('#c-testpath').fill('/user');
+    await dialog.getByRole('button', { name: /^Git/ }).click();
     await dialog.getByLabel('Allow clone, fetch and pull').check();
     await expect(dialog.locator('#c-giturl')).toHaveAttribute('placeholder', 'https://github.com');
     await dialog.locator('#c-gitrepos').fill('acme/../x');
@@ -138,6 +177,7 @@ test.describe.serial('admin journey', () => {
     await dialog.locator('#c-url').fill(`${state().oauthBase}/api`);
     await dialog.locator('#c-auth').selectOption('oauth2_authorization_code');
     await expect(dialog.getByText('An administrator signs in once with the provider', { exact: false })).toBeVisible();
+    await dialog.getByRole('button', { name: /Network and limits/ }).click();
     await dialog.getByLabel('Allow private / internal addresses').check(); // the fake provider runs on 127.0.0.1
     await dialog.getByRole('button', { name: 'Create connection' }).click();
 
