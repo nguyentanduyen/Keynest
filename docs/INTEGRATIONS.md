@@ -173,6 +173,73 @@ Muốn agent `git clone`/`push` qua Keynest: bật **Git qua HTTPS** trong kết
 - Token: Plane → **Profile settings → Personal access tokens** → tạo token, lưu vào bí mật `PLANE_API_KEY`. Keynest gửi token trong header `X-API-Key`.
 - Quy tắc: chỉ mở public API `/api/v1/**`. Đường dẫn kiểm tra `/api/v1/users/me/`.
 
+### Vercel
+
+| Loại token trên Vercel | Mẫu | URL | Xác thực |
+| --- | --- | --- | --- |
+| Personal Access Token | Vercel REST API | `https://api.vercel.com` | Bearer, bí mật `VERCEL_TOKEN` |
+| Vercel App Token (OAuth) | Vercel MCP | `https://mcp.vercel.com` | Đăng nhập OAuth, không cần bí mật |
+| API Key (AI Gateway) | Vercel AI Gateway | `https://ai-gateway.vercel.sh/v1` | Bearer, bí mật `AI_GATEWAY_API_KEY` |
+
+- **Token REST API:** Vercel → **Account Settings → Tokens** → **Create Token**, nên giới hạn scope vào đúng một team và đặt hạn dùng. Tài nguyên của team cần thêm `?teamId=…` vào request. Đường dẫn kiểm tra `/v2/user`.
+- Bị chặn sẵn (REST API): tạo, liệt kê, xóa token (`/*/user/tokens/**`); token Edge Config/Global Config, OIDC, SSO, API key; **mọi thao tác với biến môi trường** (`/*/projects/*/env/**`, `/*/env/**`, vì API trả giá trị đã giải mã); ghi vào thành viên team/project, access group, webhook, log drain, deploy hook, integration, protection bypass. Muốn agent quản lý biến môi trường thì xóa hai dòng chặn `env` trong quy tắc.
+- **AI Gateway:** Vercel → **AI Gateway → API Keys**. Tương thích OpenAI (`/chat/completions`, `/embeddings`, `/models`); thời gian chờ mặc định 120 giây.
+- **Vercel MCP:** lưu kết nối → **Đăng nhập** bằng tài khoản Vercel → khám phá tool → chỉ cho phép tool cần dùng.
+- **Token Revocation** (Vercel → Team Settings → Security): thu hồi mọi token tạo trước một thời điểm. Sau khi thu hồi, kết nối Vercel trong Keynest báo 401; tạo token mới, cập nhật bí mật (hoặc đăng nhập lại với MCP). Các quy tắc chặn ở trên đảm bảo agent không tự tạo được token Vercel thoát khỏi đợt thu hồi Keynest.
+
+### Cloudflare
+
+| Mẫu | URL | Xác thực |
+| --- | --- | --- |
+| Cloudflare API | `https://api.cloudflare.com/client/v4` | Bearer, bí mật `CLOUDFLARE_API_TOKEN` |
+| Cloudflare MCP | `https://mcp.cloudflare.com/mcp` | Đăng nhập OAuth, không cần bí mật |
+
+- **API token:** Cloudflare → **My Profile → API Tokens** (token của user) hoặc **Manage Account → Account API Tokens** (token của account) → **Create Token**, chỉ cấp quyền và zone/account cần dùng. Không dùng Global API Key.
+- Đường dẫn kiểm tra `/user/tokens/verify` dành cho token của user; token của account thì đổi thành `/accounts/<account_id>/tokens/verify`.
+- Bị chặn sẵn: liệt kê, tạo, sửa, roll, xóa API token (user và account; vẫn cho xem `verify` và thông tin một token); Access service token, tunnel token, WARP connector token, R2 temporary credentials; ghi vào thành viên account, Zero Trust Access (`/accounts/*/access/**`, `/zones/*/access/**`), chia sẻ address map, hồ sơ `/user`; ghi vào Logpush và đích thông báo (`/accounts/*/alerting/**`).
+- **Cloudflare MCP:** máy chủ API chính dùng Code Mode (vài tool gọi được toàn bộ API). Các máy chủ theo sản phẩm (`docs`, `containers`, `browser`…`.mcp.cloudflare.com/mcp`) dùng cùng mẫu, chỉ đổi URL. Kết nối OAuth không gọi được endpoint `verify` (trả 401), đó là bình thường.
+
+### Netlify
+
+| Mẫu | URL | Xác thực |
+| --- | --- | --- |
+| Netlify API | `https://api.netlify.com/api/v1` | Bearer, bí mật `NETLIFY_TOKEN` |
+| Netlify MCP | `https://mcp.netlify.com/mcp` | Đăng nhập OAuth, không cần bí mật |
+
+- **Personal access token:** Netlify → **User settings → Applications → Personal access tokens** → **New access token**, đặt hạn dùng. Đường dẫn kiểm tra `/user`.
+- Bị chặn sẵn: `/oauth/**` (ticket đổi lấy access token), deploy key, token AI Gateway; **mọi thao tác với biến môi trường** (`/accounts/*/env/**`, `/sites/*/env/**`); ghi vào thành viên team (`/{account_slug}/members`), chuyển DNS zone sang team khác; ghi vào notification hook và build hook.
+- Biến môi trường cũ lưu trong `build_settings.env` vẫn có thể lộ qua `GET /sites/{id}`; nên chuyển hết sang biến môi trường mới của Netlify.
+- **Netlify MCP:** lưu kết nối → **Đăng nhập** bằng tài khoản Netlify → khám phá tool → chỉ cho phép tool cần dùng. Nếu đăng nhập không được (máy chủ không hỗ trợ MCP authorization), đổi xác thực sang Bearer với `NETLIFY_TOKEN`.
+
+### Supabase
+
+| Mẫu | URL | Xác thực |
+| --- | --- | --- |
+| Supabase Management API | `https://api.supabase.com` | Bearer, bí mật `SUPABASE_ACCESS_TOKEN` (`sbp_…`) |
+| Supabase project Data API | `https://<project_ref>.supabase.co` | Header `apikey`, bí mật `SUPABASE_SECRET_KEY` (`sb_secret_…`) |
+| Supabase MCP | `https://mcp.supabase.com/mcp` | Đăng nhập OAuth, không cần bí mật |
+
+- **Management API:** Dashboard → **Account → Access Tokens** → **Generate new token**; nên dùng token có scope hẹp. Đường dẫn kiểm tra `/v1/profile`. Chạy SQL qua `POST /v1/projects/{ref}/database/query` vẫn được phép (có bản `…/query/read-only`).
+- Bị chặn sẵn (Management): **mọi thao tác** với API key của project (kể cả `?reveal=true`), Edge Function secrets, cấu hình Auth (`/v1/projects/*/config/auth/**`: signing key, third-party auth, SMTP, OAuth provider), `/v1/oauth/**`, CLI login role, JIT access; ghi vào thành viên và lời mời tổ chức, network restrictions/bans, SSL enforcement, webhook. Cần agent sửa cấu hình Auth thì xóa dòng chặn `config/auth`.
+- **Data API:** Project Settings → **API Keys** → secret key. Keynest gửi key trong header `apikey` (cách Supabase hướng dẫn cho key mới). Secret key **bỏ qua Row Level Security**, nên dùng project riêng hoặc thu hẹp quy tắc (ví dụ chỉ `GET /rest/v1/**`). Cho phép `/rest/v1`, `/graphql/v1`, `/storage/v1`, `/functions/v1`, `/auth/v1`; chặn ghi vào `/auth/v1/admin/**` (tạo user, sinh link đăng nhập). Đường dẫn kiểm tra `/rest/v1/`.
+- Key cũ `service_role` (JWT): thêm header `Authorization: Bearer {{secret.SUPABASE_SECRET_KEY}}` bên cạnh `apikey`.
+- **Supabase MCP:** nên giới hạn ngay trên URL: `https://mcp.supabase.com/mcp?project_ref=<ref>&read_only=true` (thêm `features=database,docs` để chọn nhóm tool). Đăng nhập OAuth, khám phá tool, chỉ cho phép tool cần dùng.
+
+### Railway
+
+| Mẫu | URL | Xác thực |
+| --- | --- | --- |
+| Railway API (account or workspace token) | `https://backboard.railway.com` | Bearer, bí mật `RAILWAY_TOKEN` |
+| Railway API (project token) | `https://backboard.railway.com` | Header `Project-Access-Token`, bí mật `RAILWAY_PROJECT_TOKEN` |
+| Railway MCP | `https://mcp.railway.com` | Đăng nhập OAuth, không cần bí mật |
+
+- Railway chỉ có **GraphQL** (`POST /graphql/v2`). Mọi thao tác, kể cả đọc biến môi trường (`variables`) hay sửa chúng (`variableUpsert`), đi qua cùng một đường dẫn, nên **quy tắc chặn theo đường dẫn của Keynest không phân biệt được**. Giới hạn thực sự là phạm vi của token:
+  - **Project token** (Project → Settings → Tokens): chỉ một environment của một project. Nên dùng cho agent.
+  - **Workspace token** (railway.com/account/tokens → chọn workspace): một workspace.
+  - **Account token** (không chọn workspace): mọi workspace của bạn. Tránh dùng.
+- Mẫu chỉ cho `POST /graphql/v2`. GraphQL trả HTTP 200 kể cả khi lỗi `Not Authorized`, và không hỗ trợ GET, nên nút **Kiểm tra** không xác nhận được token. Kiểm tra bằng truy vấn `{ me { name } }` (account token), `{ workspace(workspaceId: "…") { name } }` (workspace token) hoặc `{ projectToken { projectId environmentId } }` (project token).
+- **Railway MCP:** chỉ nhận đăng nhập OAuth bằng tài khoản người dùng (không nhận project token). Khám phá tool rồi chỉ cho phép tool cần dùng; đây là chỗ duy nhất giới hạn được theo từng thao tác.
+
 ---
 
 ## 8. Quy tắc cho phép và chặn

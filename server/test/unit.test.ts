@@ -267,6 +267,65 @@ describe('connection templates', () => {
     ['gitlab-self-managed', 'POST', '/users'],
     ['gitlab-self-managed', 'POST', '/users/5/impersonation_tokens'],
     ['gitlab-self-managed', 'POST', '/applications'],
+    ['vercel-rest', 'POST', '/v3/user/tokens'],
+    ['vercel-rest', 'GET', '/v6/user/tokens'],
+    ['vercel-rest', 'DELETE', '/v3/user/tokens/tok_1'],
+    ['vercel-rest', 'GET', '/v10/projects/web/env'],
+    ['vercel-rest', 'GET', '/v1/projects/web/env/env_1'],
+    ['vercel-rest', 'GET', '/v1/env'],
+    ['vercel-rest', 'GET', '/v1/env/env_1'],
+    ['vercel-rest', 'POST', '/v2/teams/team_1/members'],
+    ['vercel-rest', 'POST', '/v1/access-groups'],
+    ['vercel-rest', 'POST', '/v1/projects/web/members'],
+    ['vercel-rest', 'POST', '/v1/webhooks'],
+    ['vercel-rest', 'POST', '/v1/drains'],
+    ['vercel-rest', 'PATCH', '/v1/projects/web/protection-bypass'],
+    ['vercel-rest', 'POST', '/v1/projects/web/token'],
+    ['vercel-rest', 'POST', '/v1/global-config/ecfg_1/token'],
+    ['cloudflare-rest', 'POST', '/user/tokens'],
+    ['cloudflare-rest', 'GET', '/user/tokens'],
+    ['cloudflare-rest', 'PUT', '/user/tokens/t1/value'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/tokens'],
+    ['cloudflare-rest', 'DELETE', '/accounts/a1/tokens/t1'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/members'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/access/service_tokens'],
+    ['cloudflare-rest', 'GET', '/accounts/a1/access/service_tokens'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/access/apps/app1/policies'],
+    ['cloudflare-rest', 'GET', '/accounts/a1/cfd_tunnel/tn1/token'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/r2/temp-access-credentials'],
+    ['cloudflare-rest', 'POST', '/zones/z1/logpush/jobs'],
+    ['cloudflare-rest', 'POST', '/accounts/a1/alerting/v3/destinations/webhooks'],
+    ['netlify-rest', 'POST', '/oauth/tickets'],
+    ['netlify-rest', 'POST', '/oauth/tickets/t1/exchange'],
+    ['netlify-rest', 'POST', '/deploy_keys'],
+    ['netlify-rest', 'GET', '/accounts/a1/env'],
+    ['netlify-rest', 'GET', '/accounts/a1/env/API_KEY'],
+    ['netlify-rest', 'GET', '/sites/s1/env'],
+    ['netlify-rest', 'GET', '/accounts/a1/ai-gateway/token'],
+    ['netlify-rest', 'POST', '/acme/members'],
+    ['netlify-rest', 'PUT', '/acme/members/m1'],
+    ['netlify-rest', 'POST', '/hooks'],
+    ['netlify-rest', 'POST', '/sites/s1/build_hooks'],
+    ['netlify-rest', 'PUT', '/dns_zones/z1/transfer'],
+    ['supabase-management', 'GET', '/v1/projects/abc/api-keys'],
+    ['supabase-management', 'POST', '/v1/projects/abc/api-keys'],
+    ['supabase-management', 'PUT', '/v1/projects/abc/api-keys/legacy'],
+    ['supabase-management', 'GET', '/v1/projects/abc/secrets'],
+    ['supabase-management', 'GET', '/v1/projects/abc/config/auth'],
+    ['supabase-management', 'POST', '/v1/projects/abc/config/auth/signing-keys'],
+    ['supabase-management', 'POST', '/v1/oauth/token'],
+    ['supabase-management', 'POST', '/v1/projects/abc/cli/login-role'],
+    ['supabase-management', 'PUT', '/v1/projects/abc/jit-access'],
+    ['supabase-management', 'POST', '/v1/projects/abc/network-restrictions/apply'],
+    ['supabase-management', 'PUT', '/v1/projects/abc/ssl-enforcement'],
+    ['supabase-management', 'POST', '/v1/projects/abc/database/webhooks/enable'],
+    ['supabase-management', 'POST', '/v2/organizations/acme/invitations'],
+    ['supabase-data', 'POST', '/auth/v1/admin/users'],
+    ['supabase-data', 'POST', '/auth/v1/admin/generate_link'],
+    ['supabase-data', 'GET', '/pg/meta'],
+    ['railway-graphql', 'GET', '/graphql/v2'],
+    ['railway-graphql', 'POST', '/graphql/internal'],
+    ['railway-project', 'POST', '/'],
   ])('denies the %s template %s %s', (id, method, path) => {
     const tpl = TEMPLATES.find((t) => t.id === id)!;
     const policy = (tpl.config as { policy: Parameters<typeof isHttpAllowed>[0] }).policy;
@@ -285,6 +344,37 @@ describe('connection templates', () => {
     expect(allowed('gitlab-cloud', 'GET', '/projects/42/hooks')).toBe(true);
     expect(allowed('gitlab-self-managed', 'GET', '/users/5')).toBe(true);
     expect(allowed('github-enterprise', 'GET', '/user')).toBe(true);
+    expect(allowed('vercel-rest', 'GET', '/v2/user')).toBe(true);
+    expect(allowed('vercel-rest', 'GET', '/v9/projects')).toBe(true);
+    expect(allowed('vercel-rest', 'POST', '/v13/deployments')).toBe(true);
+    expect(allowed('vercel-rest', 'GET', '/v3/teams/team_1/members')).toBe(true);
+    expect(allowed('vercel-rest', 'GET', '/v1/webhooks')).toBe(true);
+    expect(allowed('vercel-ai-gateway', 'POST', '/chat/completions')).toBe(true);
+    expect(allowed('cloudflare-rest', 'GET', '/user/tokens/verify')).toBe(true);
+    expect(allowed('cloudflare-rest', 'GET', '/accounts/a1/tokens/verify')).toBe(true);
+    expect(allowed('cloudflare-rest', 'GET', '/user')).toBe(true);
+    expect(allowed('cloudflare-rest', 'GET', '/zones')).toBe(true);
+    expect(allowed('cloudflare-rest', 'POST', '/zones/z1/dns_records')).toBe(true);
+    expect(allowed('cloudflare-rest', 'PUT', '/accounts/a1/workers/scripts/api')).toBe(true);
+    expect(allowed('cloudflare-rest', 'GET', '/accounts/a1/members')).toBe(true);
+    expect(allowed('netlify-rest', 'GET', '/user')).toBe(true);
+    expect(allowed('netlify-rest', 'GET', '/sites')).toBe(true);
+    expect(allowed('netlify-rest', 'POST', '/sites/s1/deploys')).toBe(true);
+    expect(allowed('netlify-rest', 'POST', '/sites/s1/builds')).toBe(true);
+    expect(allowed('netlify-rest', 'GET', '/acme/members')).toBe(true);
+    expect(allowed('netlify-rest', 'GET', '/hooks')).toBe(true);
+    expect(allowed('supabase-management', 'GET', '/v1/profile')).toBe(true);
+    expect(allowed('supabase-management', 'GET', '/v1/projects')).toBe(true);
+    expect(allowed('supabase-management', 'POST', '/v1/projects/abc/database/query')).toBe(true);
+    expect(allowed('supabase-management', 'POST', '/v1/projects/abc/functions/deploy')).toBe(true);
+    expect(allowed('supabase-management', 'GET', '/v1/organizations/acme/members')).toBe(true);
+    expect(allowed('supabase-data', 'GET', '/rest/v1/todos')).toBe(true);
+    expect(allowed('supabase-data', 'PATCH', '/rest/v1/todos')).toBe(true);
+    expect(allowed('supabase-data', 'POST', '/storage/v1/object/avatars/a.png')).toBe(true);
+    expect(allowed('supabase-data', 'POST', '/functions/v1/hello')).toBe(true);
+    expect(allowed('supabase-data', 'GET', '/auth/v1/admin/users')).toBe(true);
+    expect(allowed('railway-graphql', 'POST', '/graphql/v2')).toBe(true);
+    expect(allowed('railway-project', 'POST', '/graphql/v2')).toBe(true);
   });
   it('gives the GitHub template the whole API too', () => {
     const tpl = TEMPLATES.find((t) => t.id === 'github-rest')!;
