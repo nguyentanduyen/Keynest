@@ -411,13 +411,13 @@ curl -H "Authorization: Bearer $KEYNEST_TOKEN" "http://localhost:9443/p/myprojec
 Git (the connection must have **Git over HTTPS** turned on; push needs its own switch):
 
 ```bash
-git config --global http.http://localhost:9443/p/myproject/.extraHeader "Authorization: Bearer kn_…"
+git config --global http.http://localhost:9443/p/myproject/git/github/.extraHeader "Authorization: Bearer kn_…"
 git clone http://localhost:9443/p/myproject/git/github/acme/api.git
 # or repoint an existing clone:
 git remote set-url origin http://localhost:9443/p/myproject/git/github/acme/api.git
 ```
 
-The extra header applies only to URLs under `/p/myproject/`, so it is never sent to other git hosts. Tools that prompt for a password also accept the Keynest token as the HTTP Basic password.
+The extra header applies only to URLs under `/p/myproject/git/github/`, so it is never sent to other git hosts, and each connection can use its own token. Run the first command once per connection. If your git config still has a header for the whole project (`…/p/myproject/`), remove it, otherwise git sends both tokens. Tools that prompt for a password also accept the Keynest token as the HTTP Basic password.
 
 It helps to tell the agent how to reach Keynest in its instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursor/rules`…), for example:
 

@@ -241,7 +241,7 @@ function IssueTokenDialog({ project, connections, token, onClose }: { project: P
 
   if (issued) {
     const firstHttp = connections.find((c) => c.kind === 'http' && (all || picked.has(c.slug)));
-    const firstGit = connections.find((c) => c.kind === 'http' && c.config.git?.enabled && (all || picked.has(c.slug)));
+    const [firstGit, ...otherGit] = connections.filter((c) => c.kind === 'http' && c.config.git?.enabled && (all || picked.has(c.slug))).map((c) => c.slug);
     const server = sanitizeServerName(serverName) || defaultServerName(project.slug, all ? ['*'] : [...picked], name);
     const code =
       snippet === 'claude'
@@ -249,7 +249,7 @@ function IssueTokenDialog({ project, connections, token, onClose }: { project: P
         : snippet === 'json'
           ? mcpJsonSnippet(proxyBase, project.slug, issued, server)
           : snippet === 'git' && firstGit
-            ? gitSnippet(proxyBase, project.slug, firstGit.slug, issued)
+            ? gitSnippet(proxyBase, project.slug, [firstGit, ...otherGit], issued)
             : curlSnippet(proxyBase, project.slug, firstHttp?.slug ?? '<connection>', issued);
     return (
       <Dialog kicker={t('token.kicker')} title={t('token.issuedTitle')} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>{t('common.done')}</Button>}>

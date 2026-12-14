@@ -415,7 +415,7 @@ export const vi: Record<MessageKey, string> = {
   'token.connectAgent': 'Kết nối agent',
   'token.serverName': 'Tên MCP server',
   'token.serverNameHelp': 'Phải là duy nhất trong Claude Code. Mặc định ghép từ project và các connection của token; hãy đổi nếu token khác đã dùng tên này.',
-  'token.gitHelp': 'Git gửi token kèm mọi request tới URL git của project này; thay <group>/<repo> bằng đường dẫn repository trên máy chủ git.',
+  'token.gitHelp': 'Git chỉ gửi token tới URL git của các kết nối mà token được cấp; thay <group>/<repo> bằng đường dẫn repository trên máy chủ git. Nếu git config còn extraHeader cũ cho cả dự án (…/p/<dự án>/) thì hãy xóa, nếu không git sẽ gửi cả hai token.',
   'token.removeServer':'Xóa MCP server',
   'token.removeServerHelp': 'Chạy lệnh này trước nếu đã có server trùng tên, hoặc khi muốn ngắt kết nối agent.',
   'token.emptyTitle': 'Chưa có token agent',

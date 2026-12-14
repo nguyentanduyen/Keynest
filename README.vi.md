@@ -414,13 +414,13 @@ curl -H "Authorization: Bearer $KEYNEST_TOKEN" "http://localhost:9443/p/myprojec
 Git (kết nối phải bật **Git qua HTTPS**; push có công tắc riêng):
 
 ```bash
-git config --global http.http://localhost:9443/p/myproject/.extraHeader "Authorization: Bearer kn_…"
+git config --global http.http://localhost:9443/p/myproject/git/github/.extraHeader "Authorization: Bearer kn_…"
 git clone http://localhost:9443/p/myproject/git/github/acme/api.git
 # hoặc đổi remote của bản clone có sẵn:
 git remote set-url origin http://localhost:9443/p/myproject/git/github/acme/api.git
 ```
 
-Header bổ sung chỉ áp dụng cho URL nằm dưới `/p/myproject/`, nên không bị gửi tới máy chủ git khác. Công cụ nào hỏi mật khẩu cũng chấp nhận token Keynest làm mật khẩu HTTP Basic.
+Header bổ sung chỉ áp dụng cho URL nằm dưới `/p/myproject/git/github/`, nên không bị gửi tới máy chủ git khác, và mỗi kết nối dùng được token riêng. Chạy lệnh đầu một lần cho mỗi kết nối. Nếu git config còn header cho cả dự án (`…/p/myproject/`) thì hãy xóa, nếu không git sẽ gửi cả hai token. Công cụ nào hỏi mật khẩu cũng chấp nhận token Keynest làm mật khẩu HTTP Basic.
 
 Nên ghi hướng dẫn dùng Keynest vào tệp chỉ dẫn của agent (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursor/rules`…), ví dụ:
 

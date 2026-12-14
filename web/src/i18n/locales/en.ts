@@ -414,7 +414,7 @@ export const en = {
   'token.connectAgent': 'Connect your agent',
   'token.serverName': 'MCP server name',
   'token.serverNameHelp': "Must be unique in Claude Code. It defaults to the project and the token's connections; change it if another token already uses this name.",
-  'token.gitHelp': 'Git sends the token with every request to this project\'s git URLs; replace <group>/<repo> with the repository path on the git server.',
+  'token.gitHelp': 'Git sends the token only to the git URLs of the connections it covers; replace <group>/<repo> with the repository path on the git server. If git config still has an older extraHeader for the whole project (…/p/<project>/), remove it: git would send both tokens.',
   'token.removeServer':'Remove the MCP server',
   'token.removeServerHelp': 'Run this first if a server with this name already exists, or to disconnect the agent.',
   'token.emptyTitle': 'No agent tokens',

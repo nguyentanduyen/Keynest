@@ -331,13 +331,13 @@ Agent clone, fetch, pull và (nếu được phép) push bằng token `kn_…`; 
 3. Trên máy agent (hộp thoại cấp token có sẵn đoạn này ở tab **git**):
 
    ```bash
-   git config --global http.http://keynest.lan:9443/p/myproject/.extraHeader "Authorization: Bearer kn_…"
+   git config --global http.http://keynest.lan:9443/p/myproject/git/gitlab/.extraHeader "Authorization: Bearer kn_…"
    git clone http://keynest.lan:9443/p/myproject/git/gitlab/nhom/du-an.git
    # hoặc đổi remote của bản clone có sẵn:
    git remote set-url origin http://keynest.lan:9443/p/myproject/git/gitlab/nhom/du-an.git
    ```
 
-   Header chỉ áp dụng cho URL dưới `/p/myproject/`, không bị gửi tới máy chủ git khác. Công cụ hỏi mật khẩu thì dùng token `kn_…` làm mật khẩu (tên đăng nhập bất kỳ).
+   Header chỉ áp dụng cho URL dưới `/p/myproject/git/gitlab/`, không bị gửi tới máy chủ git khác, và mỗi kết nối dùng được token riêng (chạy lệnh `git config` một lần cho mỗi kết nối). Nếu git config còn header cho cả dự án (`…/p/myproject/`) thì hãy xóa, nếu không git sẽ gửi cả hai token. Công cụ hỏi mật khẩu thì dùng token `kn_…` làm mật khẩu (tên đăng nhập bất kỳ).
 
 Lưu ý:
 

@@ -241,12 +241,28 @@ describe.skipIf(!hasGit)('git through Keynest', () => {
 
   it('works with the token in http.extraHeader, as the token dialog suggests', async () => {
     // Same command as gitSnippet() in web/src/lib/snippets.ts, written to the isolated global config.
-    await git(tmp, 'config', '--global', `http.${proxyBase}/p/demo/.extraHeader`, `Authorization: Bearer ${token}`);
+    await git(tmp, 'config', '--global', `http.${proxyBase}/p/demo/git/gl/.extraHeader`, `Authorization: Bearer ${token}`);
     try {
       await git(tmp, 'clone', '-q', `${proxyBase}/p/demo/git/gl/team/app.git`, 'clone-header');
       expect(fs.existsSync(path.join(tmp, 'clone-header', 'README.md'))).toBe(true);
     } finally {
-      await git(tmp, 'config', '--global', '--unset', `http.${proxyBase}/p/demo/.extraHeader`);
+      await git(tmp, 'config', '--global', '--unset', `http.${proxyBase}/p/demo/git/gl/.extraHeader`);
+    }
+  }, 60_000);
+
+  it('lets two tokens of one project serve different connections from one git config', async () => {
+    const key = (conn: string) => `http.${proxyBase}/p/demo/git/${conn}/.extraHeader`;
+    const conns = ['gl', 'glw'];
+    for (const conn of conns) {
+      const scoped = (await adminCall('POST', `/api/projects/${projectId}/tokens`, { name: `only-${conn}`, connections: [conn] })).json.token as string;
+      await git(tmp, 'config', '--global', key(conn), `Authorization: Bearer ${scoped}`);
+    }
+    try {
+      for (const conn of conns) {
+        expect((await git(tmp, 'ls-remote', `${proxyBase}/p/demo/git/${conn}/team/app.git`)).stdout).toContain('refs/heads/main');
+      }
+    } finally {
+      for (const conn of conns) await git(tmp, 'config', '--global', '--unset', key(conn));
     }
   }, 60_000);
 

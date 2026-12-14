@@ -14,13 +14,14 @@ export function gitUrl(proxyBase: string, projectSlug: string, connSlug: string,
 }
 
 /**
- * Git setup for an agent: the token goes in an extra header for every git URL of the project
- * (no prompt, so it suits agents), then clone or repoint an existing clone.
+ * Git setup for an agent: the token goes in an extra header for the git URLs of each connection
+ * it covers (no prompt, so it suits agents), then clone or repoint an existing clone. The header
+ * is per connection, not per project, so two tokens of one project do not overwrite each other.
  */
-export function gitSnippet(proxyBase: string, projectSlug: string, connSlug: string, token: string): string {
-  const url = gitUrl(proxyBase, projectSlug, connSlug);
+export function gitSnippet(proxyBase: string, projectSlug: string, connSlugs: [string, ...string[]], token: string): string {
+  const url = gitUrl(proxyBase, projectSlug, connSlugs[0]);
   return [
-    `git config --global http.${proxyBase}/p/${projectSlug}/.extraHeader "Authorization: Bearer ${token}"`,
+    ...connSlugs.map((slug) => `git config --global http.${proxyBase}/p/${projectSlug}/git/${slug}/.extraHeader "Authorization: Bearer ${token}"`),
     `git clone ${url}`,
     '# or, in an existing clone:',
     `git remote set-url origin ${url}`,
